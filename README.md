@@ -61,6 +61,7 @@ or logged by this code.
 - Energy is a linear estimate with placeholder coefficients, not a measurement.
 
 ## Changelog
+- v1.2.3: retry the report on network failure without rerunning tests.
 - v1.2.2: errors name the empty or invalid field.
 - v1.2.1: fix API routes returning 404 on Vercel.
 - v1.2: server keys from environment variables, protected by an app password.

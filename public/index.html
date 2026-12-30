@@ -65,8 +65,8 @@ function auth() {
 const remember = data => { if (data.used_backup) preferBackup = !preferBackup; };
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
-async function post(path, body) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+async function post(path, body, signal) {
+  const r = await fetch(path, {signal, method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     if (typeof data.detail === "string") throw new Error(data.detail);
@@ -98,6 +98,18 @@ $("rewriteBtn").onclick = e => guard(e.target, async () => {
   $("status").textContent = "Done. Read the rewrite before testing it.";
 });
 
+// The report does no model calls, so it is safe to retry on a network failure.
+async function fetchReport(body) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await post("/api/report", body, AbortSignal.timeout(20000)); }
+    catch (e) {
+      if (attempt === 3) throw e;
+      $("status").textContent = `Report did not arrive, retrying (${attempt + 1} of 3)...`;
+      await new Promise(resolve => setTimeout(resolve, 2000 * attempt));
+    }
+  }
+}
+
 $("runBtn").onclick = e => guard(e.target, async () => {
   const inputs = $("cases").value.split("\n").map(s => s.trim()).filter(Boolean);
   if (!inputs.length) throw new Error("Add at least one test input.");
@@ -115,9 +127,25 @@ $("runBtn").onclick = e => guard(e.target, async () => {
       $("details").append(box);
     }
   }
-  const r = await post("/api/report", {cases: done, required: $("required").value / 100,
+  await showReport(done);
+});
+
+async function showReport(done) {
+  $("result").replaceChildren();
+  $("status").textContent = "Building the report...";
+  let r;
+  try {
+    r = await fetchReport({cases: done, required: $("required").value / 100,
     input_price: +$("pin").value, output_price: +$("pout").value,
-    rewrite_input_tokens: rewriteUse.input_tokens, rewrite_output_tokens: rewriteUse.output_tokens});
+      rewrite_input_tokens: rewriteUse.input_tokens, rewrite_output_tokens: rewriteUse.output_tokens});
+  } catch (e) {
+    // Keep the finished test results so they are not paid for twice.
+    const retry = el("button", "Retry report");
+    retry.onclick = () => guard(retry, () => showReport(done));
+    $("result").append(el("p", `All ${done.length} tests are saved on this page.`), retry);
+    $("status").textContent = "Could not build the report: " + e.message;
+    return;
+  }
   const pct = x => (100 * x).toFixed(1) + "%";
   const t = r.tokens, priced = +$("pin").value || +$("pout").value;
   const table = document.createElement("table");
@@ -135,7 +163,7 @@ $("runBtn").onclick = e => guard(e.target, async () => {
   ].forEach(([k, v]) => { const row = table.insertRow(); row.append(el("th", k), el("td", v)); });
   $("result").append(table);
   $("status").textContent = "Finished.";
-});
+}
 </script>
 </body>
 </html>
