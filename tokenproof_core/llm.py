@@ -12,7 +12,11 @@ PROVIDERS = {
 
 
 class LLMError(Exception):
-    pass
+    """retryable: another provider may succeed (rate limit, outage, network)."""
+
+    def __init__(self, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 async def chat(provider: str, api_key: str, model: str, system: str, user: str,
@@ -31,9 +35,12 @@ async def chat(provider: str, api_key: str, model: str, system: str, user: str,
                 json=body,
             )
     except httpx.HTTPError as exc:
-        raise LLMError(f"Could not reach {provider}: {type(exc).__name__}") from None
+        raise LLMError(f"Could not reach {provider}: {type(exc).__name__}", retryable=True) from None
     if response.status_code != 200:
-        raise LLMError(f"{provider} returned {response.status_code}: {response.text[:300]}")
+        raise LLMError(
+            f"{provider} returned {response.status_code}: {response.text[:300]}",
+            retryable=response.status_code == 429 or response.status_code >= 500,
+        )
     try:
         data = response.json()
         choice = data["choices"][0]

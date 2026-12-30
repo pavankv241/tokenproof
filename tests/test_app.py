@@ -83,3 +83,36 @@ def test_provider_errors():
         run(httpx.Response(429, text="slow down"))
     with pytest.raises(llm.LLMError):
         run(httpx.Response(200, json={"choices": []}))
+
+
+BACKUP = {"provider": "gemini", "api_key": "g", "model": "gm"}
+
+
+def failing_chat(retryable):
+    seen = []
+
+    async def chat(provider, key, model, system, user):
+        seen.append(provider)
+        # The primary answers once, then fails on the second prompt.
+        if provider == "groq" and len(seen) > 1:
+            raise llm.LLMError("limit", retryable=retryable)
+        return {"text": "billing", "input_tokens": 10, "output_tokens": 2}
+
+    return chat, seen
+
+
+def test_backup_reruns_both_prompts(monkeypatch):
+    chat, seen = failing_chat(True)
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP}).json()
+    assert seen == ["groq", "groq", "gemini", "gemini"]
+    assert res["used_backup"] is True and res["model"] == "gm"
+
+
+@pytest.mark.parametrize("retryable,backup", [(False, BACKUP), (True, None)])
+def test_no_switch(monkeypatch, retryable, backup):
+    chat, seen = failing_chat(retryable)
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json={**BODY, "backup": backup})
+    assert res.status_code == 502
+    assert "gemini" not in seen

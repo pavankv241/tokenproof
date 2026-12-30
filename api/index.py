@@ -33,7 +33,11 @@ class Provider(BaseModel):
     model: str = Field(min_length=1, max_length=120)
 
 
-class RewriteRequest(Provider):
+class WithBackup(Provider):
+    backup: Provider | None = None
+
+
+class RewriteRequest(WithBackup):
     prompt: str = Field(min_length=1, max_length=20000)
 
 
@@ -44,7 +48,7 @@ class Rules(BaseModel):
     must_not_include: list[str] = []
 
 
-class CaseRequest(Provider):
+class CaseRequest(WithBackup):
     original_prompt: str = Field(min_length=1, max_length=20000)
     new_prompt: str = Field(min_length=1, max_length=20000)
     case_input: str = Field(min_length=1, max_length=20000)
@@ -72,11 +76,25 @@ class ReportRequest(BaseModel):
     rewrite_output_tokens: int = Field(default=0, ge=0)
 
 
-async def call(req: Provider, system: str, user: str) -> dict:
+async def call(provider: Provider, system: str, user: str) -> dict:
+    return await llm.chat(provider.provider, provider.api_key.get_secret_value(), provider.model, system, user)
+
+
+async def with_backup(req: WithBackup, task):
+    """Run task(provider); if the primary is rate limited or down, rerun all of it on the backup.
+
+    Rerunning the whole task keeps both prompts of one test case on the same model.
+    """
     try:
-        return await llm.chat(req.provider, req.api_key.get_secret_value(), req.model, system, user)
-    except llm.LLMError as exc:
-        raise HTTPException(502, str(exc)) from None
+        result, used = await task(req), req
+    except llm.LLMError as first:
+        if not (first.retryable and req.backup):
+            raise HTTPException(502, str(first)) from None
+        try:
+            result, used = await task(req.backup), req.backup
+        except llm.LLMError as second:
+            raise HTTPException(502, f"Primary: {first} | Backup: {second}") from None
+    return {**result, "provider": used.provider, "model": used.model, "used_backup": used is not req}
 
 
 @app.get("/")
@@ -86,7 +104,7 @@ def home():
 
 @app.post("/api/rewrite")
 async def rewrite(req: RewriteRequest):
-    reply = await call(req, REWRITER, f"<prompt>\n{req.prompt}\n</prompt>")
+    reply = await with_backup(req, lambda p: call(p, REWRITER, f"<prompt>\n{req.prompt}\n</prompt>"))
     text = reply["text"].strip().removeprefix("<prompt>").removesuffix("</prompt>").strip()
     return {**reply, "text": text}
 
@@ -94,8 +112,12 @@ async def rewrite(req: RewriteRequest):
 @app.post("/api/case")
 async def run_case(req: CaseRequest):
     """One test case per request, so no request runs long on serverless hosting."""
-    old = await call(req, req.original_prompt, req.case_input)
-    new = await call(req, req.new_prompt, req.case_input)
+    return await with_backup(req, lambda provider: compare(provider, req))
+
+
+async def compare(provider: Provider, req: CaseRequest) -> dict:
+    old = await call(provider, req.original_prompt, req.case_input)
+    new = await call(provider, req.new_prompt, req.case_input)
     failures = checks.check_rules(new["text"], old["text"], req.rules.model_dump())
     overhead = {"input_tokens": 0, "output_tokens": 0}
     judged = False
@@ -103,7 +125,7 @@ async def run_case(req: CaseRequest):
     if not failures and old["text"].strip() != new["text"].strip():
         judged = True
         overhead = await call(
-            req, JUDGE,
+            provider, JUDGE,
             f"<input>\n{req.case_input}\n</input>\n<a>\n{old['text']}\n</a>\n<b>\n{new['text']}\n</b>",
         )
         if overhead["text"].strip().strip(".*").upper() != "SAME":

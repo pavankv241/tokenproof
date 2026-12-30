@@ -23,6 +23,12 @@
  <label>Model<input id="model" value="openai/gpt-oss-120b"></label>
 </div>
 <label>Your API key (sent with each request, never stored)<input id="key" type="password" autocomplete="off"></label>
+<p><b>Backup (optional)</b>: used when the first provider is rate limited or down.</p>
+<div class="row">
+ <label>Provider<select id="bprovider"><option value="gemini">Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select></label>
+ <label>Model<input id="bmodel" value="gemini-3.5-flash-lite"></label>
+ <label>API key<input id="bkey" type="password" autocomplete="off"></label>
+</div>
 
 <label>Original system prompt<textarea id="original" rows="6"></textarea></label>
 <button id="rewriteBtn">Suggest a shorter prompt</button><button id="exampleBtn">Load example</button>
@@ -46,7 +52,16 @@
 <script>
 const $ = id => document.getElementById(id);
 let rewriteUse = {input_tokens: 0, output_tokens: 0};
-const auth = () => ({provider: $("provider").value, model: $("model").value.trim(), api_key: $("key").value.trim()});
+let preferBackup = false;
+const pick = p => ({provider: $(p + "provider").value, model: $(p + "model").value.trim(), api_key: $(p + "key").value.trim()});
+function auth() {
+  const main = pick("");
+  if (!$("bkey").value.trim()) return main;
+  const backup = pick("b");
+  return preferBackup ? {...backup, backup: main} : {...main, backup};
+}
+// After a switch, try the provider that worked first, to avoid repeated rate-limit errors.
+const remember = data => { if (data.used_backup) preferBackup = !preferBackup; };
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
 async function post(path, body) {
@@ -70,6 +85,7 @@ $("exampleBtn").onclick = () => {
 $("rewriteBtn").onclick = e => guard(e.target, async () => {
   $("status").textContent = "Rewriting...";
   const data = await post("/api/rewrite", {...auth(), prompt: $("original").value});
+  remember(data);
   $("shorter").value = data.text;
   rewriteUse = data;
   $("status").textContent = "Done. Read the rewrite before testing it.";
@@ -84,6 +100,7 @@ $("runBtn").onclick = e => guard(e.target, async () => {
     $("status").textContent = `Testing ${i + 1} of ${inputs.length}...`;
     const c = await post("/api/case", {...auth(), original_prompt: $("original").value, new_prompt: $("shorter").value,
       case_input: input, rules: {valid_json: $("json").checked, same_numbers: $("nums").checked}});
+    remember(c);
     done.push(c);
     if (!c.passed) {
       const box = document.createElement("details");
@@ -97,7 +114,10 @@ $("runBtn").onclick = e => guard(e.target, async () => {
   const pct = x => (100 * x).toFixed(1) + "%";
   const t = r.tokens, priced = +$("pin").value || +$("pout").value;
   const table = document.createElement("table");
-  [["Verdict", {approve: "Approve", reject: "Reject", need_more_data: "Need more data"}[r.verdict]],
+  const used = {};
+  done.forEach(c => { const k = `${c.provider} / ${c.model}`; used[k] = (used[k] || 0) + 1; });
+  [["Models used", Object.entries(used).map(([k, n]) => `${k}: ${n}`).join(", ")],
+   ["Verdict", {approve: "Approve", reject: "Reject", need_more_data: "Need more data"}[r.verdict]],
    ["Matched", `${r.passes} of ${r.cases} (95% range ${pct(r.lower_bound)} to ${pct(r.upper_bound)})`],
    ["Input tokens per call", `${t.original_input.toFixed(0)} → ${t.new_input.toFixed(0)}`],
    ["Output tokens per call", `${t.original_output.toFixed(0)} → ${t.new_output.toFixed(0)}`],
