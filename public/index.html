@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TokenProof</title>
+<style>
+ body{font:15px/1.5 system-ui,sans-serif;max-width:820px;margin:0 auto;padding:16px;color:#18212b;background:#fbfcfd}
+ h1{margin-bottom:0} label{display:block;margin-top:12px;font-weight:600}
+ input,select,textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #c5ced8;border-radius:6px;font:inherit}
+ input[type=checkbox]{width:auto} .row{display:flex;gap:10px;flex-wrap:wrap} .row>*{flex:1;min-width:160px}
+ button{margin:14px 8px 0 0;padding:9px 16px;border:0;border-radius:6px;background:#1f5fbf;color:#fff;cursor:pointer}
+ button:disabled{opacity:.5} pre{white-space:pre-wrap;background:#eef2f6;padding:10px;border-radius:6px}
+ table{border-collapse:collapse;width:100%} td,th{border-bottom:1px solid #dde3ea;padding:6px;text-align:left}
+</style>
+</head>
+<body>
+<h1>TokenProof</h1>
+<p>Cheaper prompts, with evidence that behaviour held.</p>
+
+<div class="row">
+ <label>Provider<select id="provider"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Gemini</option></select></label>
+ <label>Model<input id="model" value="openai/gpt-oss-120b"></label>
+</div>
+<label>Your API key (sent with each request, never stored)<input id="key" type="password" autocomplete="off"></label>
+
+<label>Original system prompt<textarea id="original" rows="6"></textarea></label>
+<button id="rewriteBtn">Suggest a shorter prompt</button><button id="exampleBtn">Load example</button>
+<label>Shorter prompt (you can edit it)<textarea id="shorter" rows="5"></textarea></label>
+
+<label>Test inputs, one per line<textarea id="cases" rows="6"></textarea></label>
+<div class="row">
+ <label><input type="checkbox" id="json"> Reply must be valid JSON</label>
+ <label><input type="checkbox" id="nums"> Numbers must match</label>
+</div>
+<div class="row">
+ <label>Required match rate (%)<input id="required" type="number" value="90" min="1" max="99"></label>
+ <label>Input $ per million<input id="pin" type="number" value="0" step="0.01" min="0"></label>
+ <label>Output $ per million<input id="pout" type="number" value="0" step="0.01" min="0"></label>
+</div>
+<button id="runBtn">Run the proof</button>
+<p id="status" role="status"></p>
+<div id="result"></div>
+<div id="details"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let rewriteUse = {input_tokens: 0, output_tokens: 0};
+const auth = () => ({provider: $("provider").value, model: $("model").value.trim(), api_key: $("key").value.trim()});
+const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check that every field is filled in (" + r.status + ")");
+  return data;
+}
+
+async function guard(button, fn) {
+  button.disabled = true;
+  try { await fn(); } catch (e) { $("status").textContent = e.message; }
+  button.disabled = false;
+}
+
+$("exampleBtn").onclick = () => {
+  $("original").value = "You are a very helpful assistant. Your job is to classify customer messages. Please read the customer message carefully. Classify the message into exactly one of these categories: billing, bug, other. It is very important that you reply with only the category name. Reply with only the category name in lowercase and nothing else.";
+  $("cases").value = ["I was charged twice this month", "The app crashes when I upload a photo", "Do you have an office in Pune?", "Where is my invoice?", "Login button does nothing", "I love the new design", "Please refund my last payment", "The page is blank after sign in", "Can I change my username?", "My card was declined but money left my account"].join("\n");
+};
+
+$("rewriteBtn").onclick = e => guard(e.target, async () => {
+  $("status").textContent = "Rewriting...";
+  const data = await post("/api/rewrite", {...auth(), prompt: $("original").value});
+  $("shorter").value = data.text;
+  rewriteUse = data;
+  $("status").textContent = "Done. Read the rewrite before testing it.";
+});
+
+$("runBtn").onclick = e => guard(e.target, async () => {
+  const inputs = $("cases").value.split("\n").map(s => s.trim()).filter(Boolean);
+  if (!inputs.length) throw new Error("Add at least one test input.");
+  $("result").replaceChildren(); $("details").replaceChildren();
+  const done = [];
+  for (const [i, input] of inputs.entries()) {
+    $("status").textContent = `Testing ${i + 1} of ${inputs.length}...`;
+    const c = await post("/api/case", {...auth(), original_prompt: $("original").value, new_prompt: $("shorter").value,
+      case_input: input, rules: {valid_json: $("json").checked, same_numbers: $("nums").checked}});
+    done.push(c);
+    if (!c.passed) {
+      const box = document.createElement("details");
+      box.append(el("summary", `Failed: ${input} (${c.failures.join(", ")})`), el("pre", `Original:\n${c.original}\n\nShorter:\n${c.new}`));
+      $("details").append(box);
+    }
+  }
+  const r = await post("/api/report", {cases: done, required: $("required").value / 100,
+    input_price: +$("pin").value, output_price: +$("pout").value,
+    rewrite_input_tokens: rewriteUse.input_tokens, rewrite_output_tokens: rewriteUse.output_tokens});
+  const pct = x => (100 * x).toFixed(1) + "%";
+  const t = r.tokens, priced = +$("pin").value || +$("pout").value;
+  const table = document.createElement("table");
+  [["Verdict", {approve: "Approve", reject: "Reject", need_more_data: "Need more data"}[r.verdict]],
+   ["Matched", `${r.passes} of ${r.cases} (95% range ${pct(r.lower_bound)} to ${pct(r.upper_bound)})`],
+   ["Input tokens per call", `${t.original_input.toFixed(0)} → ${t.new_input.toFixed(0)}`],
+   ["Output tokens per call", `${t.original_output.toFixed(0)} → ${t.new_output.toFixed(0)}`],
+   ["90% output limit", r.output_p90_limit ?? "needs at least 9 cases"],
+   ["Cost per call", priced ? `$${r.cost_per_call.original.toFixed(7)} → $${r.cost_per_call.new.toFixed(7)}` : "enter prices"],
+   ["Break-even", priced ? (r.break_even_calls ? `${r.break_even_calls} calls` : "no saving") : "enter prices"],
+   ["Energy per call (rough assumption, not measured)", `${r.energy_joules_estimate.original.toFixed(0)} J → ${r.energy_joules_estimate.new.toFixed(0)} J`]
+  ].forEach(([k, v]) => { const row = table.insertRow(); row.append(el("th", k), el("td", v)); });
+  $("result").append(table);
+  $("status").textContent = "Finished.";
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+import asyncio
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from api import index
+from tokenproof_core import checks, llm, stats
+
+
+def test_wilson_and_verdict():
+    assert stats.wilson_lower(48, 50) == pytest.approx(0.865, abs=0.001)
+    assert stats.verdict(48, 50, 0.95) == "need_more_data"
+    assert stats.verdict(73, 73, 0.95) == "approve"
+    assert stats.verdict(72, 72, 0.95) == "need_more_data"
+    assert stats.verdict(5, 20, 0.9) == "reject"
+
+
+def test_conformal_needs_enough_samples():
+    assert stats.conformal_upper(list(range(8))) is None
+    assert stats.conformal_upper(list(range(1, 10))) == 9
+    assert stats.conformal_upper(list(range(1, 100))) == 90
+
+
+def test_money_and_energy():
+    assert stats.cost_usd(1000, 300, 1, 4) == pytest.approx(0.0022)
+    assert stats.energy_joules(700, 300, 0.1, 0.5) == pytest.approx(220)
+    assert stats.break_even_calls(0.27, 0.0003) == 900
+    assert stats.break_even_calls(1, 0) is None
+
+
+def test_rules():
+    assert checks.check_rules('```json\n{"a": 1}\n```', "1", {"valid_json": True}) == []
+    assert checks.check_rules("total 1,000", "total 1000", {"same_numbers": True}) == []
+    assert checks.check_rules("total 90", "total 100", {"same_numbers": True})
+
+
+def fake_chat(new_reply, judge_reply="SAME"):
+    calls = []
+
+    async def chat(provider, key, model, system, user):
+        calls.append(system)
+        text = judge_reply if system == index.JUDGE else ("billing" if system == "long" else new_reply)
+        return {"text": text, "input_tokens": 10, "output_tokens": 2}
+
+    return chat, calls
+
+
+BODY = {"provider": "groq", "api_key": "k", "model": "m", "original_prompt": "long",
+        "new_prompt": "short", "case_input": "charged twice"}
+
+
+@pytest.mark.parametrize("reply,judge,passed,ncalls", [
+    ("billing", "SAME", True, 2),
+    ("Billing.", "SAME", True, 3),
+    ("bug", "DIFFERENT", False, 3),
+])
+def test_case(monkeypatch, reply, judge, passed, ncalls):
+    chat, calls = fake_chat(reply, judge)
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json=BODY)
+    assert res.status_code == 200
+    assert res.json()["passed"] is passed
+    assert len(calls) == ncalls
+
+
+def test_report_and_home():
+    client = TestClient(index.app)
+    case = {"passed": True, "original_input_tokens": 1000, "original_output_tokens": 300,
+            "new_input_tokens": 700, "new_output_tokens": 300}
+    res = client.post("/api/report", json={"cases": [case] * 10, "input_price": 1, "output_price": 4})
+    assert res.status_code == 200
+    assert res.json()["break_even_calls"] > 0
+    assert "TokenProof" in client.get("/").text
+
+
+def test_provider_errors():
+    def run(response):
+        transport = httpx.MockTransport(lambda request: response)
+        return asyncio.run(llm.chat("groq", "k", "m", "s", "u", transport=transport))
+
+    with pytest.raises(llm.LLMError):
+        run(httpx.Response(429, text="slow down"))
+    with pytest.raises(llm.LLMError):
+        run(httpx.Response(200, json={"choices": []}))
