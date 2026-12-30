@@ -16,8 +16,22 @@ Finds cheaper prompts and shows the evidence that behaviour held.
    Model names change, so edit them if a provider rejects one.
 3. Click **Load example**, **Suggest a shorter prompt**, then **Run the proof**.
 
-With a 90% required match rate you need at least 35 cases that all pass before the
-verdict can be **approve**. The 10-case example will show **need more data**.
+## Verdicts
+**With correct answers** (`message | answer` on every line): both prompts are scored by exact
+match. The shorter prompt is approved when the lower bound of its accuracy change is above
+minus the allowed drop (default 10 points) and its own accuracy meets the required rate.
+The bound is conservative, built from Wilson intervals on the cases where only one prompt
+was right. With no disagreements you need at least 35 cases.
+
+Exact match suits classification and short extraction, not summaries.
+
+**Without correct answers**: rule checks and an AI judge measure whether the two replies
+match. This shows consistency, not correctness.
+
+The 36-message example makes about 72 model calls plus one rewrite. Finished cases are kept
+on the page, so **Run the proof** again resumes after a rate limit.
+
+The example messages were written for this demo and are not an independent benchmark.
 
 ## Backup provider
 If the first provider returns a rate limit (429), a server error or cannot be reached,
@@ -61,6 +75,7 @@ or logged by this code.
 - Energy is a linear estimate with placeholder coefficients, not a measurement.
 
 ## Changelog
+- v1.3: correct answers, paired accuracy comparison, 36-case example, resume, backup reason, recorded result.
 - v1.2.3: retry the report on network failure without rerunning tests.
 - v1.2.2: errors name the empty or invalid field.
 - v1.2.1: fix API routes returning 404 on Vercel.

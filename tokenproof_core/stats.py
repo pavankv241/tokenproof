@@ -30,6 +30,27 @@ def verdict(passes: int, total: int, required: float) -> str:
     return "need_more_data"
 
 
+def paired_difference(better: int, worse: int, total: int) -> tuple[float, float]:
+    """Conservative interval for accuracy(new) - accuracy(old) on the same cases.
+
+    better: only the new prompt was right. worse: only the old prompt was right.
+    Built from the Wilson bounds of those two proportions.
+    """
+    lower = wilson_lower(better, total) - wilson_upper(worse, total)
+    upper = wilson_upper(better, total) - wilson_lower(worse, total)
+    return lower, upper
+
+
+def non_inferiority(better: int, worse: int, total: int, margin: float) -> str:
+    """Is the new prompt worse than the old one by less than margin?"""
+    lower, upper = paired_difference(better, worse, total)
+    if total and lower > -margin:
+        return "approve"
+    if total and upper < -margin:
+        return "reject"
+    return "need_more_data"
+
+
 def conformal_upper(values: list[int], coverage: float = 0.9) -> int | None:
     """Split-conformal upper limit for the next value.
 

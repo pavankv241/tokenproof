@@ -57,10 +57,13 @@ class CaseRequest(WithBackup):
     new_prompt: str = Field(min_length=1, max_length=20000)
     case_input: str = Field(min_length=1, max_length=20000)
     rules: Rules = Rules()
+    expected: str = Field(default="", max_length=20000)
 
 
 class Case(BaseModel):
     passed: bool
+    old_correct: bool | None = None
+    new_correct: bool | None = None
     original_input_tokens: int = Field(ge=0)
     original_output_tokens: int = Field(ge=0)
     new_input_tokens: int = Field(ge=0)
@@ -72,6 +75,7 @@ class Case(BaseModel):
 class ReportRequest(BaseModel):
     cases: list[Case] = Field(min_length=1, max_length=500)
     required: float = Field(default=0.9, gt=0, lt=1)
+    margin: float = Field(default=0.1, gt=0, lt=1)
     input_price: float = Field(default=0, ge=0)
     output_price: float = Field(default=0, ge=0)
     joules_per_input_token: float = Field(default=0.1, ge=0)
@@ -104,16 +108,18 @@ async def with_backup(req: WithBackup, task):
 
     Rerunning the whole task keeps both prompts of one test case on the same model.
     """
+    reason = None
     try:
         result, used = await task(req), req
     except llm.LLMError as first:
         if not (first.retryable and req.backup):
             raise HTTPException(502, str(first)) from None
+        reason = f"{req.provider}: {first}"
         try:
             result, used = await task(req.backup), req.backup
         except llm.LLMError as second:
             raise HTTPException(502, f"Primary: {first} | Backup: {second}") from None
-    return {**result, "provider": used.provider, "model": used.model, "used_backup": used is not req}
+    return {**result, "provider": used.provider, "model": used.model, "used_backup": used is not req, "switch_reason": reason}
 
 
 @app.get("/")
@@ -141,8 +147,15 @@ async def compare(provider: Provider, req: CaseRequest) -> dict:
     failures = checks.check_rules(new["text"], old["text"], req.rules.model_dump())
     overhead = {"input_tokens": 0, "output_tokens": 0}
     judged = False
-    # Call the judge only if the free rule checks passed and the text differs.
-    if not failures and old["text"].strip() != new["text"].strip():
+    old_correct = new_correct = None
+    if req.expected.strip():
+        # A known answer is better evidence than an AI judge, so no judge call.
+        old_correct = not checks.check_rules(old["text"], old["text"], req.rules.model_dump()) and checks.is_correct(old["text"], req.expected)
+        new_correct = not failures and checks.is_correct(new["text"], req.expected)
+        if not new_correct and not failures:
+            failures.append(f"wrong answer, expected {req.expected.strip()}")
+    # Otherwise call the judge only if the free rule checks passed and the text differs.
+    elif not failures and old["text"].strip() != new["text"].strip():
         judged = True
         overhead = await call(
             provider, password, JUDGE,
@@ -152,6 +165,8 @@ async def compare(provider: Provider, req: CaseRequest) -> dict:
             failures.append("judge: replies differ")
     return {
         "passed": not failures,
+        "old_correct": old_correct,
+        "new_correct": new_correct,
         "failures": failures,
         "judged": judged,
         "original": old["text"],
@@ -185,13 +200,28 @@ def report(req: ReportRequest):
         *prices,
     )
     energy = (req.joules_per_input_token, req.joules_per_output_token)
+    accuracy = None
+    result = stats.verdict(passes, n, req.required)
+    if all(c.old_correct is not None and c.new_correct is not None for c in req.cases):
+        old_right = sum(c.old_correct for c in req.cases)
+        new_right = sum(c.new_correct for c in req.cases)
+        better = sum(c.new_correct and not c.old_correct for c in req.cases)
+        worse = sum(c.old_correct and not c.new_correct for c in req.cases)
+        low, high = stats.paired_difference(better, worse, n)
+        result = stats.non_inferiority(better, worse, n, req.margin)
+        # "No worse than a bad prompt" is not enough to approve.
+        if result == "approve" and new_right / n < req.required:
+            result = "need_more_data"
+        accuracy = {"original": old_right / n, "new": new_right / n, "better": better, "worse": worse,
+                    "difference_low": low, "difference_high": high}
     return {
+        "accuracy": accuracy,
         "cases": n,
         "passes": passes,
         "pass_rate": passes / n,
         "lower_bound": stats.wilson_lower(passes, n),
         "upper_bound": stats.wilson_upper(passes, n),
-        "verdict": stats.verdict(passes, n, req.required),
+        "verdict": result,
         "tokens": {"original_input": old_in, "new_input": new_in, "original_output": old_out, "new_output": new_out},
         "output_p90_limit": stats.conformal_upper([c.new_output_tokens for c in req.cases]),
         "cost_per_call": {"original": old_cost, "new": new_cost},

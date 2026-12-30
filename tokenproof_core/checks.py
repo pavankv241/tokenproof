@@ -24,6 +24,14 @@ def check_rules(output: str, reference: str, rules: dict) -> list[str]:
     return failures
 
 
+def is_correct(output: str, expected: str) -> bool:
+    """Exact match, ignoring case, surrounding quotes or asterisks and a final period."""
+    def clean(text: str) -> str:
+        return text.strip().strip("\"'*`").rstrip(".").strip("\"'*`").casefold()
+
+    return clean(output) == clean(expected)
+
+
 def strip_fence(text: str) -> str:
     match = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", text, re.DOTALL)
     return match.group(1) if match else text

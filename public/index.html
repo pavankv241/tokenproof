@@ -17,6 +17,18 @@
 <body>
 <h1>TokenProof</h1>
 <p>Cheaper prompts, with evidence that behaviour held.</p>
+<details>
+ <summary>See a recorded result (no key needed)</summary>
+ <p>Real run on 30 December 2026, earlier version of this app. Gemini 3.5 Flash-Lite, 10 customer messages, shorter prompt compared with the original.</p>
+ <pre>Original:  You are a very helpful assistant. Your job is to classify customer messages. Please read the customer message carefully. Classify the message into exactly one of these categories: billing, bug, other. It is very important that you reply with only the category name. Reply with only the category name in lowercase and nothing else.
+
+Shorter:   You are a helpful assistant. Read the customer message carefully and classify it into exactly one category: billing, bug, other. Respond with only the category name in lowercase, nothing else.</pre>
+ <table>
+  <tr><th>Input tokens per call</th><td>72 → 45 (37.5% fewer)</td></tr>
+  <tr><th>Matched</th><td>10 of 10 (95% range 72.2% to 100%)</td></tr>
+  <tr><th>Verdict</th><td>Need more data: 10 tests cannot support a 90% requirement</td></tr>
+ </table>
+</details>
 
 <div class="row">
  <label>Provider<select id="provider"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Gemini</option></select></label>
@@ -35,13 +47,14 @@
 <button id="rewriteBtn">Suggest a shorter prompt</button><button id="exampleBtn">Load example</button>
 <label>Shorter prompt (you can edit it)<textarea id="shorter" rows="5"></textarea></label>
 
-<label>Test inputs, one per line<textarea id="cases" rows="6"></textarea></label>
+<label>Test inputs, one per line. Optional correct answer after a | sign, on every line or none<textarea id="cases" rows="6"></textarea></label>
 <div class="row">
  <label><input type="checkbox" id="json"> Reply must be valid JSON</label>
  <label><input type="checkbox" id="nums"> Numbers must match</label>
 </div>
 <div class="row">
- <label>Required match rate (%)<input id="required" type="number" value="90" min="1" max="99"></label>
+ <label>Required pass rate (%)<input id="required" type="number" value="90" min="1" max="99"></label>
+ <label>Allowed accuracy drop (points)<input id="margin" type="number" value="10" min="1" max="50"></label>
  <label>Input $ per million<input id="pin" type="number" value="0" step="0.01" min="0"></label>
  <label>Output $ per million<input id="pout" type="number" value="0" step="0.01" min="0"></label>
 </div>
@@ -54,6 +67,8 @@
 const $ = id => document.getElementById(id);
 let rewriteUse = {input_tokens: 0, output_tokens: 0};
 let preferBackup = false;
+let switches = new Set();
+const cache = new Map();  // finished cases, so a rerun resumes instead of paying again
 const pick = p => ({provider: $(p + "provider").value, model: $(p + "model").value.trim(), api_key: $(p + "key").value.trim()});
 function auth() {
   const main = pick(""), password = $("password").value;
@@ -62,7 +77,13 @@ function auth() {
   return preferBackup ? {...backup, backup: main, password} : {...main, backup, password};
 }
 // After a switch, try the provider that worked first, to avoid repeated rate-limit errors.
-const remember = data => { if (data.used_backup) preferBackup = !preferBackup; };
+function remember(data) {
+  if (!data.used_backup) return;
+  preferBackup = !preferBackup;
+  switches.add(data.switch_reason);
+}
+function resetProviders() { preferBackup = false; switches = new Set(); }
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const el = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
 
 async function post(path, body, signal) {
@@ -86,16 +107,17 @@ async function guard(button, fn) {
 
 $("exampleBtn").onclick = () => {
   $("original").value = "You are a very helpful assistant. Your job is to classify customer messages. Please read the customer message carefully. Classify the message into exactly one of these categories: billing, bug, other. It is very important that you reply with only the category name. Reply with only the category name in lowercase and nothing else.";
-  $("cases").value = ["I was charged twice this month", "The app crashes when I upload a photo", "Do you have an office in Pune?", "Where is my invoice?", "Login button does nothing", "I love the new design", "Please refund my last payment", "The page is blank after sign in", "Can I change my username?", "My card was declined but money left my account"].join("\n");
+  $("cases").value = ["I was charged twice this month | billing", "Where is my invoice? | billing", "Please refund my last payment | billing", "My card was declined but money left my account | billing", "Why did my subscription price go up? | billing", "I cancelled last week but was billed again | billing", "Can you send a receipt for March? | billing", "How do I change the card on my account? | billing", "The discount code was not applied to my bill | billing", "I need a VAT number added to my invoice | billing", "You took money after my free trial without telling me | billing", "Can I pay yearly instead of monthly? | billing", "The app crashes when I upload a photo | bug", "Login button does nothing | bug", "The page is blank after sign in | bug", "Notifications arrive twice on my phone | bug", "Search returns an error every time | bug", "The export file downloads as empty | bug", "Dark mode makes the text invisible | bug", "The video freezes after ten seconds | bug", "I get a 500 error when saving my profile | bug", "The calendar shows the wrong dates | bug", "Password reset link says it is broken | bug", "The app logs me out every few minutes | bug", "Do you have an office in Pune? | other", "I love the new design | other", "Can I change my username? | other", "Are you hiring backend engineers? | other", "What are your support hours? | other", "Is there an Android version planned? | other", "How do I delete my account? | other", "Do you offer a student programme? | other", "Thanks, your team was very helpful | other", "Where can I read your privacy policy? | other", "Can I invite a friend to my team? | other", "Do you support the Kannada language? | other"].join("\n");
 };
 
 $("rewriteBtn").onclick = e => guard(e.target, async () => {
   $("status").textContent = "Rewriting...";
+  resetProviders();
   const data = await post("/api/rewrite", {...auth(), prompt: $("original").value});
   remember(data);
   $("shorter").value = data.text;
   rewriteUse = data;
-  $("status").textContent = "Done. Read the rewrite before testing it.";
+  $("status").textContent = "Done. Read the rewrite before testing it." + (data.switch_reason ? ` Backup used. ${data.switch_reason}` : "");
 });
 
 // The report does no model calls, so it is safe to retry on a network failure.
@@ -111,15 +133,31 @@ async function fetchReport(body) {
 }
 
 $("runBtn").onclick = e => guard(e.target, async () => {
-  const inputs = $("cases").value.split("\n").map(s => s.trim()).filter(Boolean);
-  if (!inputs.length) throw new Error("Add at least one test input.");
+  const lines = $("cases").value.split("\n").map(s => s.trim()).filter(Boolean);
+  if (!lines.length) throw new Error("Add at least one test input.");
+  const parsed = lines.map(line => {
+    const at = line.lastIndexOf("|");
+    return at < 0 ? {input: line, expected: ""} : {input: line.slice(0, at).trim(), expected: line.slice(at + 1).trim()};
+  });
+  const answered = parsed.filter(p => p.expected).length;
+  if (answered && answered < parsed.length) throw new Error("Give a correct answer on every line, or on none.");
+  resetProviders();
   $("result").replaceChildren(); $("details").replaceChildren();
   const done = [];
-  for (const [i, input] of inputs.entries()) {
-    $("status").textContent = `Testing ${i + 1} of ${inputs.length}...`;
-    const c = await post("/api/case", {...auth(), original_prompt: $("original").value, new_prompt: $("shorter").value,
-      case_input: input, rules: {valid_json: $("json").checked, same_numbers: $("nums").checked}});
-    remember(c);
+  for (const [i, {input, expected}] of parsed.entries()) {
+    const body = {original_prompt: $("original").value, new_prompt: $("shorter").value, case_input: input, expected,
+      rules: {valid_json: $("json").checked, same_numbers: $("nums").checked}};
+    const key = JSON.stringify([body, $("provider").value, $("model").value, $("bprovider").value, $("bmodel").value]);
+    let c = cache.get(key);
+    for (let attempt = 1; !c; attempt++) {
+      $("status").textContent = `Testing ${i + 1} of ${parsed.length}...`;
+      try { c = await post("/api/case", {...auth(), ...body}); remember(c); cache.set(key, c); }
+      catch (e) {
+        if (attempt === 4) throw new Error(`Stopped at test ${i + 1}: ${e.message}. Click Run again to resume.`);
+        $("status").textContent = `Test ${i + 1} failed, waiting before retry ${attempt} of 3...`;
+        await sleep(20000 * attempt);
+      }
+    }
     done.push(c);
     if (!c.passed) {
       const box = document.createElement("details");
@@ -135,7 +173,7 @@ async function showReport(done) {
   $("status").textContent = "Building the report...";
   let r;
   try {
-    r = await fetchReport({cases: done, required: $("required").value / 100,
+    r = await fetchReport({cases: done, required: $("required").value / 100, margin: $("margin").value / 100,
     input_price: +$("pin").value, output_price: +$("pout").value,
       rewrite_input_tokens: rewriteUse.input_tokens, rewrite_output_tokens: rewriteUse.output_tokens});
   } catch (e) {
@@ -153,7 +191,11 @@ async function showReport(done) {
   done.forEach(c => { const k = `${c.provider} / ${c.model}`; used[k] = (used[k] || 0) + 1; });
   [["Models used", Object.entries(used).map(([k, n]) => `${k}: ${n}`).join(", ")],
    ["Verdict", {approve: "Approve", reject: "Reject", need_more_data: "Need more data"}[r.verdict]],
-   ["Matched", `${r.passes} of ${r.cases} (95% range ${pct(r.lower_bound)} to ${pct(r.upper_bound)})`],
+   [r.accuracy ? "Correct with shorter prompt" : "Matched", `${r.passes} of ${r.cases} (95% range ${pct(r.lower_bound)} to ${pct(r.upper_bound)})`],
+   ...(r.accuracy ? [["Accuracy, original → shorter", `${pct(r.accuracy.original)} → ${pct(r.accuracy.new)}`],
+     ["Accuracy change (conservative range)", `${pct(r.accuracy.difference_low)} to ${pct(r.accuracy.difference_high)}`],
+     ["Only shorter right / only original right", `${r.accuracy.better} / ${r.accuracy.worse}`]] : []),
+   ...(switches.size ? [["Why the backup was used", [...switches].join(" | ")]] : []),
    ["Input tokens per call", `${t.original_input.toFixed(0)} → ${t.new_input.toFixed(0)}`],
    ["Output tokens per call", `${t.original_output.toFixed(0)} → ${t.new_output.toFixed(0)}`],
    ["90% output limit", r.output_p90_limit ?? "needs at least 9 cases"],

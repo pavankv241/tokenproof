@@ -138,3 +138,34 @@ def test_server_key_needs_password(monkeypatch, server_pw, sent, status):
     assert res.status_code == status
     assert set(used) == ({"server-key"} if status == 200 else set())
     assert "server-key" not in res.text
+
+
+def test_paired_non_inferiority():
+    assert stats.non_inferiority(0, 0, 35, 0.10) == "approve"
+    assert stats.non_inferiority(0, 0, 34, 0.10) == "need_more_data"
+    assert stats.non_inferiority(0, 1, 36, 0.10) == "need_more_data"
+    assert stats.non_inferiority(0, 20, 36, 0.10) == "reject"
+
+
+def test_expected_answer_skips_judge(monkeypatch):
+    chat, calls = fake_chat("Bug.")
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json={**BODY, "expected": "billing"}).json()
+    assert (res["old_correct"], res["new_correct"], res["passed"]) == (True, False, False)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("right,verdict", [(True, "approve"), (False, "need_more_data")])
+def test_report_accuracy(right, verdict):
+    case = {"passed": right, "old_correct": right, "new_correct": right, "original_input_tokens": 72,
+            "original_output_tokens": 1, "new_input_tokens": 45, "new_output_tokens": 1}
+    res = TestClient(index.app).post("/api/report", json={"cases": [case] * 36}).json()
+    assert res["verdict"] == verdict
+    assert res["accuracy"]["new"] == (1 if right else 0)
+
+
+def test_switch_reason(monkeypatch):
+    chat, _ = failing_chat(True)
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP}).json()
+    assert res["switch_reason"] == "groq: limit"
