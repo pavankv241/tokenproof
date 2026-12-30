@@ -29,7 +29,7 @@ numbers you publish.
 ## Run locally
 ```bash
 pip install -r requirements-dev.txt
-uvicorn api.index:app --reload
+uvicorn app:app --reload
 pytest
 ```
 
@@ -48,7 +48,7 @@ Server keys are disabled unless `APP_PASSWORD` is set. Without these variables,
 users bring their own keys.
 
 For local runs: `cp .env.example .env`, fill it in, then
-`uvicorn api.index:app --reload --env-file .env`.
+`uvicorn app:app --reload --env-file .env`.
 
 ## Privacy
 API keys are passed through to the chosen provider per request and are not stored
@@ -61,6 +61,7 @@ or logged by this code.
 - Energy is a linear estimate with placeholder coefficients, not a measurement.
 
 ## Changelog
+- v1.2.1: fix API routes returning 404 on Vercel.
 - v1.2: server keys from environment variables, protected by an app password.
 - v1.1: optional backup provider.
 - v1: rewrite, comparison tests and report.

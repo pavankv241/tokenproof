@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from api import index
+import app as index
 from tokenproof_core import checks, llm, stats
 
 

@@ -1,4 +1,4 @@
 {
-  "functions": { "api/index.py": { "maxDuration": 300, "includeFiles": "{public,tokenproof_core}/**" } },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
+  "framework": "fastapi",
+  "functions": { "app.py": { "maxDuration": 300, "includeFiles": "public/**" } }
 }

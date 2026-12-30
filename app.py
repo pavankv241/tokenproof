@@ -5,20 +5,17 @@ used, but only when the request has the correct APP_PASSWORD.
 """
 import hmac
 import os
-import sys
 from pathlib import Path
 from typing import Literal
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field, SecretStr
 
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import FileResponse  # noqa: E402
-from pydantic import BaseModel, Field, SecretStr  # noqa: E402
-
-from tokenproof_core import checks, llm, stats  # noqa: E402
+from tokenproof_core import checks, llm, stats
 
 app = FastAPI(title="TokenProof")
-INDEX = Path(__file__).resolve().parent.parent / "public" / "index.html"
+INDEX = Path(__file__).resolve().parent / "public" / "index.html"
 
 REWRITER = (
     "You shorten system prompts. Keep every instruction, constraint, number, format "
