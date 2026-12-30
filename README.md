@@ -12,7 +12,8 @@ Finds cheaper prompts and shows the evidence that behaviour held.
 ## Using the app
 1. Get a key from [Groq](https://console.groq.com/keys). Optionally get a second one from
    [Google AI Studio](https://aistudio.google.com/apikey) as a backup.
-2. Paste the keys into the page. Model names change, so edit them if a provider rejects one.
+2. Paste the keys into the page, or set them on the server (below) and enter the app password.
+   Model names change, so edit them if a provider rejects one.
 3. Click **Load example**, **Suggest a shorter prompt**, then **Run the proof**.
 
 With a 90% required match rate you need at least 35 cases that all pass before the
@@ -33,7 +34,21 @@ pytest
 ```
 
 ## Deploy
-Import the repository into Vercel. No environment variables are needed.
+Import the repository into Vercel. To use server keys, add these under
+Settings, Environment Variables, then redeploy:
+
+| Name | Value |
+|---|---|
+| `APP_PASSWORD` | A long random password you choose |
+| `GROQ_API_KEY` | Your Groq key |
+| `GEMINI_API_KEY` | Your Google AI Studio key |
+| `OPENROUTER_API_KEY` | Optional |
+
+Server keys are disabled unless `APP_PASSWORD` is set. Without these variables,
+users bring their own keys.
+
+For local runs: `cp .env.example .env`, fill it in, then
+`uvicorn api.index:app --reload --env-file .env`.
 
 ## Privacy
 API keys are passed through to the chosen provider per request and are not stored
@@ -46,6 +61,7 @@ or logged by this code.
 - Energy is a linear estimate with placeholder coefficients, not a measurement.
 
 ## Changelog
+- v1.2: server keys from environment variables, protected by an app password.
 - v1.1: optional backup provider.
 - v1: rewrite, comparison tests and report.
 

@@ -116,3 +116,25 @@ def test_no_switch(monkeypatch, retryable, backup):
     res = TestClient(index.app).post("/api/case", json={**BODY, "backup": backup})
     assert res.status_code == 502
     assert "gemini" not in seen
+
+
+@pytest.mark.parametrize("server_pw,sent,status", [
+    ("secret-pw", "secret-pw", 200),
+    ("secret-pw", "wrong", 401),
+    ("secret-pw", "", 401),
+    ("", "", 401),
+])
+def test_server_key_needs_password(monkeypatch, server_pw, sent, status):
+    used = []
+
+    async def chat(provider, key, model, system, user):
+        used.append(key)
+        return {"text": "billing", "input_tokens": 1, "output_tokens": 1}
+
+    monkeypatch.setattr(llm, "chat", chat)
+    monkeypatch.setenv("APP_PASSWORD", server_pw)
+    monkeypatch.setenv("GROQ_API_KEY", "server-key")
+    res = TestClient(index.app).post("/api/case", json={**BODY, "api_key": "", "password": sent})
+    assert res.status_code == status
+    assert set(used) == ({"server-key"} if status == 200 else set())
+    assert "server-key" not in res.text

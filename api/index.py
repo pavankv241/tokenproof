@@ -1,4 +1,10 @@
-"""TokenProof API. Stateless: API keys are used per request and never stored."""
+"""TokenProof API. Stateless: API keys are never stored or returned.
+
+A request may carry its own key. Otherwise the server key from the environment is
+used, but only when the request has the correct APP_PASSWORD.
+"""
+import hmac
+import os
 import sys
 from pathlib import Path
 from typing import Literal
@@ -29,11 +35,12 @@ JUDGE = (
 
 class Provider(BaseModel):
     provider: Literal["groq", "openrouter", "gemini"]
-    api_key: SecretStr
+    api_key: SecretStr = SecretStr("")
     model: str = Field(min_length=1, max_length=120)
 
 
 class WithBackup(Provider):
+    password: SecretStr = SecretStr("")
     backup: Provider | None = None
 
 
@@ -76,8 +83,23 @@ class ReportRequest(BaseModel):
     rewrite_output_tokens: int = Field(default=0, ge=0)
 
 
-async def call(provider: Provider, system: str, user: str) -> dict:
-    return await llm.chat(provider.provider, provider.api_key.get_secret_value(), provider.model, system, user)
+def resolve_key(provider: Provider, password: str) -> str:
+    """The caller's own key wins. Server keys fail closed without APP_PASSWORD."""
+    own = provider.api_key.get_secret_value()
+    if own:
+        return own
+    expected = os.environ.get("APP_PASSWORD", "")
+    server_key = os.environ.get(f"{provider.provider.upper()}_API_KEY", "")
+    if not (expected and hmac.compare_digest(password.encode(), expected.encode())):
+        raise HTTPException(401, "Enter your own API key, or the correct app password")
+    if not server_key:
+        raise HTTPException(401, f"No server key is set for {provider.provider}")
+    return server_key
+
+
+async def call(provider: Provider, password: str, system: str, user: str) -> dict:
+    key = resolve_key(provider, password)
+    return await llm.chat(provider.provider, key, provider.model, system, user)
 
 
 async def with_backup(req: WithBackup, task):
@@ -104,7 +126,7 @@ def home():
 
 @app.post("/api/rewrite")
 async def rewrite(req: RewriteRequest):
-    reply = await with_backup(req, lambda p: call(p, REWRITER, f"<prompt>\n{req.prompt}\n</prompt>"))
+    reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), REWRITER, f"<prompt>\n{req.prompt}\n</prompt>"))
     text = reply["text"].strip().removeprefix("<prompt>").removesuffix("</prompt>").strip()
     return {**reply, "text": text}
 
@@ -116,8 +138,9 @@ async def run_case(req: CaseRequest):
 
 
 async def compare(provider: Provider, req: CaseRequest) -> dict:
-    old = await call(provider, req.original_prompt, req.case_input)
-    new = await call(provider, req.new_prompt, req.case_input)
+    password = req.password.get_secret_value()
+    old = await call(provider, password, req.original_prompt, req.case_input)
+    new = await call(provider, password, req.new_prompt, req.case_input)
     failures = checks.check_rules(new["text"], old["text"], req.rules.model_dump())
     overhead = {"input_tokens": 0, "output_tokens": 0}
     judged = False
@@ -125,7 +148,7 @@ async def compare(provider: Provider, req: CaseRequest) -> dict:
     if not failures and old["text"].strip() != new["text"].strip():
         judged = True
         overhead = await call(
-            provider, JUDGE,
+            provider, password, JUDGE,
             f"<input>\n{req.case_input}\n</input>\n<a>\n{old['text']}\n</a>\n<b>\n{new['text']}\n</b>",
         )
         if overhead["text"].strip().strip(".*").upper() != "SAME":

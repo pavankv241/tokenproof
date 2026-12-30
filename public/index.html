@@ -22,7 +22,8 @@
  <label>Provider<select id="provider"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Gemini</option></select></label>
  <label>Model<input id="model" value="openai/gpt-oss-120b"></label>
 </div>
-<label>Your API key (sent with each request, never stored)<input id="key" type="password" autocomplete="off"></label>
+<label>App password (uses the server's keys)<input id="password" type="password" autocomplete="off"></label>
+<label>Or your own API key (sent with each request, never stored)<input id="key" type="password" autocomplete="off"></label>
 <p><b>Backup (optional)</b>: used when the first provider is rate limited or down.</p>
 <div class="row">
  <label>Provider<select id="bprovider"><option value="gemini">Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select></label>
@@ -55,10 +56,10 @@ let rewriteUse = {input_tokens: 0, output_tokens: 0};
 let preferBackup = false;
 const pick = p => ({provider: $(p + "provider").value, model: $(p + "model").value.trim(), api_key: $(p + "key").value.trim()});
 function auth() {
-  const main = pick("");
-  if (!$("bkey").value.trim()) return main;
+  const main = pick(""), password = $("password").value;
+  if (!password && !$("bkey").value.trim()) return main;
   const backup = pick("b");
-  return preferBackup ? {...backup, backup: main} : {...main, backup};
+  return preferBackup ? {...backup, backup: main, password} : {...main, backup, password};
 }
 // After a switch, try the provider that worked first, to avoid repeated rate-limit errors.
 const remember = data => { if (data.used_backup) preferBackup = !preferBackup; };
