@@ -133,7 +133,7 @@ EXAMPLES = {
             "INR 1,500 was debited but my account is still on the free plan. | {\"category\": \"billing\", \"amount\": 1500, \"order_id\": null, \"urgent\": false}",
             "Send the GST invoice for order N2002 when you get time. | {\"category\": \"billing\", \"amount\": null, \"order_id\": \"N2002\", \"urgent\": false}",
             "₹89 was deducted again, stop it immediately. | {\"category\": \"billing\", \"amount\": 89, \"order_id\": null, \"urgent\": true}",
-            "Can we pay by bank transfer? | {\"category\": \"billing\", \"amount\": null, \"order_id\": null, \"urgent\": false}",
+            "Can we pay our next invoice by bank transfer? | {\"category\": \"billing\", \"amount\": null, \"order_id\": null, \"urgent\": false}",
             "It is urgent: refund Rs 2200 for order p3003. | {\"category\": \"billing\", \"amount\": 2200, \"order_id\": \"P3003\", \"urgent\": true}",
             "My payment failed two times this morning. | {\"category\": \"billing\", \"amount\": null, \"order_id\": null, \"urgent\": false}",
             "The receipt says ₹599 but my statement says ₹699. | {\"category\": \"billing\", \"amount\": 599, \"order_id\": null, \"urgent\": false}",

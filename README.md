@@ -52,8 +52,13 @@ button again resumes. Reloading the page loses them.
 | Extraction | JSON: category, amount, order ID, urgent | 40 / 60 | about 161 / up to 241 |
 
 JSON answers are compared field by field. Field order, spacing and code fences are ignored;
-types are not, so `"499"` does not match `499`. All messages are made up. No real-model
-extraction result is recorded yet.
+types are not, so `"499"` does not match `499`. All messages are made up.
+
+First real extraction run (31 December 2026, 1 round, two models): 39 of 40 test messages, then
+55 of 60 held-out against 59 of 60 for the original. **Need more data.** Input tokens 323 → 294
+(9% fewer). The agent's prompt lost the rule that order IDs are written in uppercase. Afterwards
+one unclear held-out message ("Can we pay by bank transfer?") was reworded, so later runs are not
+exactly comparable.
 
 ## Roadmap
 
