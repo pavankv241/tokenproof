@@ -198,7 +198,8 @@ def attempt(correct, total=10, prompt="p", **extra):
 @pytest.mark.parametrize("history,action", [
     ([], "propose"),
     ([attempt(8)], "propose"),
-    ([attempt(10)], "finish"),
+    ([attempt(10)], "propose"),
+    ([attempt(10), attempt(9), attempt(8)], "finish"),
     ([attempt(8), attempt(9), attempt(7)], "finish"),
     ([attempt(8), attempt(7), attempt(6)], "give_up"),
     ([attempt(0, 0, rejected="it was empty")] * 3, "give_up"),
@@ -218,6 +219,14 @@ def test_agent_refuses_bad_candidates():
 
 def test_agent_allowed_mistakes():
     assert [agent.allowed_mistakes(0.9, n) for n in (10, 36, 5)] == [1, 3, 0]
+
+
+def test_agent_keeps_the_shortest_of_the_best():
+    history = [attempt(10, prompt="a longer prompt"), attempt(10, prompt="short"), attempt(9, prompt="s")]
+    assert agent.decide(history, 0.9, 3)[1]["prompt"] == "short"
+    original = "a very long original system prompt"
+    assert agent.problem("still longer than short", original, history, []) == "it was not shorter than the best attempt"
+    assert "Now write a shorter prompt" in agent.request_text(original, history)
 
 
 STEP = {"provider": "groq", "api_key": "k", "model": "m", "original_prompt": "a long original prompt", "dev_inputs": ["x"]}
@@ -242,8 +251,16 @@ def test_agent_step_finishes_without_a_model_call(monkeypatch):
         raise AssertionError("no call expected")
 
     monkeypatch.setattr(llm, "chat", chat)
-    res = TestClient(index.app).post("/api/agent/step", json={**STEP, "history": [attempt(10)]}).json()
+    res = TestClient(index.app).post("/api/agent/step", json={**STEP, "history": [attempt(10)], "max_rounds": 1}).json()
     assert (res["action"], res["best"]["prompt"]) == ("finish", "p")
+
+
+def test_agent_stops_sooner_after_a_perfect_attempt(monkeypatch):
+    chat, _ = fake_chat("p")
+    monkeypatch.setattr(llm, "chat", chat)
+    body = {**STEP, "dev_inputs": ["x"] * 36, "history": [attempt(36, 36, prompt="a passing prompt")]}
+    res = TestClient(index.app).post("/api/agent/step", json=body).json()
+    assert (res["action"], res["max_mistakes"]) == ("test", 0)
 
 
 def test_agent_try_scores_one_case(monkeypatch):

@@ -182,6 +182,9 @@ async def agent_step(req: StepRequest):
     prompt = clean_prompt(reply["text"])
     reason = agent.problem(prompt, req.original_prompt, history, req.dev_inputs)
     limit = agent.allowed_mistakes(req.required, len(req.dev_inputs))
+    if best and best["correct"] / best["total"] >= req.required:
+        # Doing worse than a passing attempt means it will not be kept, so stop even sooner.
+        limit = min(limit, int((1 - best["correct"] / best["total"]) * len(req.dev_inputs) + 1e-9))
     return {**reply, "action": "rejected" if reason else "test", "prompt": prompt, "reason": reason, "max_mistakes": limit}
 
 

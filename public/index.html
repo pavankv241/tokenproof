@@ -64,7 +64,7 @@ Shorter:   Classify the customer message as billing, bug or other. Use other if 
 <button id="runBtn">Run the proof</button>
 
 <h2>Or let the agent do it</h2>
-<p>The agent writes a shorter prompt, tests it on the test inputs above, reads its mistakes and tries again. The best prompt is then checked on the messages below, which it never sees. Every line needs a correct answer. If you change things after seeing the final result, use new final messages.</p>
+<p>The agent writes a shorter prompt, tests it on the test inputs above, reads its mistakes and tries again. Once one passes, it uses the remaining rounds to try a shorter one. The best prompt is then checked on the messages below, which it never sees. Every line needs a correct answer. If you change things after seeing the final result, use new final messages.</p>
 <label>Final check messages (at least 35 to be able to approve)<textarea id="holdout" rows="6"></textarea></label>
 <div class="row"><label>Most rounds<input id="rounds" type="number" value="3" min="1" max="6"></label></div>
 <button id="agentBtn">Run the agent</button>
@@ -249,6 +249,7 @@ $("agentBtn").onclick = e => guard(e.target, async () => {
     return;
   }
   $("shorter").value = step.best.prompt;
+  log(`Kept the prompt from round ${history.findIndex(h => h.prompt === step.best.prompt) + 1}`, step.best.prompt);
   rewriteUse = spent;
   await runCases(holdout, "Final check");
 });

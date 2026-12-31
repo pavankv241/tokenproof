@@ -33,11 +33,12 @@ and tries again, then checks the best prompt on messages it never saw.
 | Action | Model calls with the example |
 |---|---|
 | Run the proof | 72, plus 1 for a suggestion |
-| Run the agent, one round | about 117 (1 proposal, 36 tests, 80 final-check calls) |
-| Run the agent, three rounds | up to about 191 |
+| Run the agent, 1 round | about 117 (1 proposal, 36 tests, 80 final-check calls) |
+| Run the agent, 3 rounds (default) | up to about 191 |
 
-A round stops testing as soon as the prompt has too many mistakes to meet the required rate
-(4 of 36 at 90%), so failing attempts cost less. The final check always runs in full, because
+The agent uses every round: after a prompt passes, it tries to find a shorter one. A round
+stops testing as soon as its prompt cannot be kept (the 4th mistake of 36 at 90%, or the 1st
+once a perfect prompt exists), so failing attempts cost less. The final check always runs in full, because
 stopping it early would distort the statistics.
 
 Free tiers can hit rate limits. Finished calls are kept on the page, so clicking the same
@@ -110,10 +111,10 @@ keeps every request short enough for serverless hosting.
 ### Agent loop
 ```
 propose a shorter prompt  ──► refused? (empty, not shorter, repeated, copies a test message)
-        ▲                         │ no
+        ▲ rounds left             │ no
         │                         ▼
    read mistakes  ◄────────  test on development cases
-                                  │ perfect score, or rounds used up
+                                  │ rounds used up
                                   ▼
                     final check on held-out cases ──► approve / reject / need more data
 ```
@@ -185,6 +186,7 @@ data on free tiers.
 - Energy is an estimate with placeholder coefficients.
 
 ## Changelog
+- v2.2: after a prompt passes, the agent uses its remaining rounds to find a shorter one.
 - v2.1: the agent stops testing a prompt once it cannot pass.
 - v2.0: agent loop with held-out final check, new recorded result, roadmap and design notes.
 - v1.3.2: reject a shorter prompt whose accuracy is clearly below the required rate.
