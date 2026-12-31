@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as index
-from tokenproof_core import checks, llm, stats
+from tokenproof_core import agent, checks, llm, stats
 
 
 def test_wilson_and_verdict():
@@ -189,3 +189,62 @@ def test_switch_reason(monkeypatch):
     monkeypatch.setattr(llm, "chat", chat)
     res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP}).json()
     assert res["switch_reason"] == "limit"
+
+
+def attempt(correct, total=10, prompt="p", **extra):
+    return {"prompt": prompt, "correct": correct, "total": total, "failures": [], **extra}
+
+
+@pytest.mark.parametrize("history,action", [
+    ([], "propose"),
+    ([attempt(8)], "propose"),
+    ([attempt(10)], "finish"),
+    ([attempt(8), attempt(9), attempt(7)], "finish"),
+    ([attempt(8), attempt(7), attempt(6)], "give_up"),
+    ([attempt(0, 0, rejected="it was empty")] * 3, "give_up"),
+])
+def test_agent_decides(history, action):
+    assert agent.decide(history, 0.9, 3)[0] == action
+
+
+def test_agent_refuses_bad_candidates():
+    original = "a very long original system prompt for sorting messages into labels"
+    message = "I was charged twice this month"
+    assert agent.problem("short rule", original, [], [message]) is None
+    assert agent.problem(original + " more", original, [], []) == "it was not shorter than the original"
+    assert agent.problem("p", original, [attempt(1)], []) == "it repeated an earlier attempt"
+    assert agent.problem(f"If '{message}' say billing", original, [], [message]) == "it copied a test message into the prompt"
+
+
+STEP = {"provider": "groq", "api_key": "k", "model": "m", "original_prompt": "a long original prompt", "dev_inputs": ["x"]}
+
+
+def test_agent_step_learns_from_mistakes(monkeypatch):
+    seen = []
+
+    async def chat(provider, key, model, system, user):
+        seen.append(user)
+        return {"text": "```\nbetter\n```", "input_tokens": 5, "output_tokens": 1}
+
+    monkeypatch.setattr(llm, "chat", chat)
+    history = [{**attempt(9, prompt="first try"), "failures": [{"input": "refund me", "expected": "billing", "got": "other"}]}]
+    res = TestClient(index.app).post("/api/agent/step", json={**STEP, "history": history}).json()
+    assert (res["action"], res["prompt"]) == ("test", "better")
+    assert "refund me" in seen[0] and "first try" in seen[0]
+
+
+def test_agent_step_finishes_without_a_model_call(monkeypatch):
+    async def chat(*args):
+        raise AssertionError("no call expected")
+
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/agent/step", json={**STEP, "history": [attempt(10)]}).json()
+    assert (res["action"], res["best"]["prompt"]) == ("finish", "p")
+
+
+def test_agent_try_scores_one_case(monkeypatch):
+    chat, calls = fake_chat("Bug.")
+    monkeypatch.setattr(llm, "chat", chat)
+    body = {"provider": "groq", "api_key": "k", "model": "m", "new_prompt": "short", "case_input": "crash", "expected": "bug"}
+    res = TestClient(index.app).post("/api/agent/try", json=body).json()
+    assert res["correct"] is True and len(calls) == 1

@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, SecretStr
 
-from tokenproof_core import checks, llm, stats
+from tokenproof_core import agent, checks, llm, stats
 
 app = FastAPI(title="TokenProof")
 INDEX = Path(__file__).resolve().parent / "public" / "index.html"
@@ -58,6 +58,34 @@ class CaseRequest(WithBackup):
     case_input: str = Field(min_length=1, max_length=20000)
     rules: Rules = Rules()
     expected: str = Field(default="", max_length=20000)
+
+
+class Failure(BaseModel):
+    input: str = Field(max_length=20000)
+    expected: str = Field(max_length=20000)
+    got: str = Field(max_length=20000)
+
+
+class Attempt(BaseModel):
+    prompt: str = Field(max_length=20000)
+    correct: int = Field(default=0, ge=0)
+    total: int = Field(default=0, ge=0)
+    failures: list[Failure] = Field(default=[], max_length=500)
+    rejected: str | None = Field(default=None, max_length=200)
+
+
+class StepRequest(WithBackup):
+    original_prompt: str = Field(min_length=1, max_length=20000)
+    dev_inputs: list[str] = Field(min_length=1, max_length=500)
+    history: list[Attempt] = Field(default=[], max_length=6)
+    required: float = Field(default=0.9, gt=0, lt=1)
+    max_rounds: int = Field(default=3, ge=1, le=6)
+
+
+class TryRequest(WithBackup):
+    new_prompt: str = Field(min_length=1, max_length=20000)
+    case_input: str = Field(min_length=1, max_length=20000)
+    expected: str = Field(min_length=1, max_length=20000)
 
 
 class Case(BaseModel):
@@ -133,6 +161,34 @@ async def rewrite(req: RewriteRequest):
     reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), REWRITER, f"<prompt>\n{req.prompt}\n</prompt>"))
     text = reply["text"].strip().removeprefix("<prompt>").removesuffix("</prompt>").strip()
     return {**reply, "text": text}
+
+
+def clean_prompt(text: str) -> str:
+    text = checks.strip_fence(text.strip()).strip()
+    for tag in ("prompt", "attempt", "original"):
+        text = text.removeprefix(f"<{tag}>").removesuffix(f"</{tag}>").strip()
+    return text
+
+
+@app.post("/api/agent/step")
+async def agent_step(req: StepRequest):
+    """One decision of the agent loop. The page keeps the history and runs the tests."""
+    history = [a.model_dump() for a in req.history]
+    action, best = agent.decide(history, req.required, req.max_rounds)
+    if action != "propose":
+        return {"action": action, "best": best, "input_tokens": 0, "output_tokens": 0, "used_backup": False}
+    user = agent.request_text(req.original_prompt, history)
+    reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), agent.SYSTEM, user))
+    prompt = clean_prompt(reply["text"])
+    reason = agent.problem(prompt, req.original_prompt, history, req.dev_inputs)
+    return {**reply, "action": "rejected" if reason else "test", "prompt": prompt, "reason": reason}
+
+
+@app.post("/api/agent/try")
+async def agent_try(req: TryRequest):
+    """Score a candidate on one development case. One model call."""
+    reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), req.new_prompt, req.case_input))
+    return {**reply, "correct": checks.is_correct(reply["text"], req.expected)}
 
 
 @app.post("/api/case")

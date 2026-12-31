@@ -1,45 +1,149 @@
 # TokenProof
 
-Finds cheaper prompts and shows the evidence that behaviour held.
+Finds cheaper LLM prompts and only approves them with evidence that behaviour held.
 
-## How it works
-1. Your own LLM provider suggests a shorter system prompt.
-2. Both prompts run on your test inputs.
-3. Rule checks run first; an AI judge compares replies only if they differ.
-4. A 95% Wilson interval gives the verdict: approve, reject or need more data.
-5. You see token, cost, break-even and energy figures.
+**Live:** https://tokenproof-gamma.vercel.app/
+
+**Question it answers:** can a system prompt be made shorter without making the answers worse?
+
+## Results so far
+Run on 31 December 2026, 36 customer messages written for this demo, exact-match answers.
+
+| Shorter prompt | Correct | Verdict |
+|---|---|---|
+| An earlier shorter prompt | 28 of 36 (original: 36 of 36) | Rejected under the current rules |
+| A hand-written prompt | 36 of 36 | Approve, 93 → 58 input tokens (38% fewer) |
+
+Both runs mixed two models because of free-tier rate limits. These are small demo sets,
+not a benchmark. The agent loop has been tested with a fake model only; no real-model
+agent result is recorded yet.
 
 ## Using the app
-1. Get a key from [Groq](https://console.groq.com/keys). Optionally get a second one from
-   [Google AI Studio](https://aistudio.google.com/apikey) as a backup.
-2. Paste the keys into the page, or set them on the server (below) and enter the app password.
-   Model names change, so edit them if a provider rejects one.
-3. Click **Load example**, **Suggest a shorter prompt**, then **Run the proof**.
+1. Get a key from [Groq](https://console.groq.com/keys), and optionally a backup key from
+   [Google AI Studio](https://aistudio.google.com/apikey).
+2. Paste the keys into the page, or set them on the server and enter the app password.
+3. Click **Load example**.
 
-## Verdicts
-**With correct answers** (`message | answer` on every line): both prompts are scored by exact
-match. The shorter prompt is approved when the lower bound of its accuracy change is above
-minus the allowed drop (default 10 points) and its own accuracy meets the required rate.
-The bound is conservative, built from Wilson intervals on the cases where only one prompt
-was right. With no disagreements you need at least 35 cases. The shorter prompt is rejected when
-even the upper bound of its own accuracy is below the required rate.
+**Test one prompt:** **Suggest a shorter prompt** (or write your own), then **Run the proof**.
+
+**Let the agent work:** click **Run the agent**. It proposes, tests, learns from its mistakes
+and tries again, then checks the best prompt on messages it never saw.
+
+| Action | Model calls with the example |
+|---|---|
+| Run the proof | 72, plus 1 for a suggestion |
+| Run the agent, one round | about 117 (1 proposal, 36 tests, 80 final-check calls) |
+| Run the agent, three rounds | about 191 |
+
+Free tiers can hit rate limits. Finished calls are kept on the page, so clicking the same
+button again resumes. Reloading the page loses them.
+
+## Roadmap
+
+### Built
+| Area | What exists |
+|---|---|
+| Rewriting | One-click suggestion from your provider |
+| Agent loop | Propose, test, read failures, retry; round limit; refusal of bad candidates |
+| Held-out check | The final prompt is judged on messages the agent never sees |
+| Verification | Exact-match accuracy, Wilson intervals, conservative paired non-inferiority, rule checks, AI judge when there are no answers |
+| Economics | API-reported tokens, cost per call, break-even, 90% output limit |
+| Reliability | Backup provider, retries, resume, report retry |
+| Security | Keys from environment variables behind an app password; fixed provider URL list |
+| Delivery | FastAPI and one HTML page on Vercel; tests in GitHub Actions |
+
+### Partly built
+| Area | What is missing |
+|---|---|
+| Energy | A linear placeholder estimate; nothing is measured |
+| AI judge | Not calibrated against human labels |
+| Datasets | One small hand-written classification set |
+
+### To build, in order
+| # | Work | Done when |
+|---|---|---|
+| 1 | Record real agent runs | Several runs per model, with rounds used, verdict and tokens saved |
+| 2 | Larger labelled datasets (classification and extraction) | At least 200 cases per task, split into development and held-out |
+| 3 | Baseline comparison: section removal and LLMLingua-2 | A table of accuracy and tokens for each method on the same held-out cases |
+| 4 | Better statistics | Score-based paired interval (Tango), bootstrap for savings, sequential testing to save calls |
+| 5 | Multi-objective search | Several candidates per round; Pareto front of accuracy, tokens and latency |
+| 6 | Energy measurement | GPU power sampled on Colab with an open model; coefficients fitted and error reported |
+| 7 | Server-side experiments | Runs stored in a database, so reloading loses nothing |
+| 8 | API and SDK | Another app can submit a prompt and test set and get a verdict |
+| 9 | Specialist agents | Only if they beat the single agent on held-out cases |
+
+**The core project is complete after step 3:** a working agent, honest verification and a
+comparison with an existing method. Steps 4 to 9 are research and product extensions.
+
+### Out of scope for now
+Thermal modelling, a command-line tool and a research paper.
+
+## Technical design
+
+### Parts
+| File | Role |
+|---|---|
+| `app.py` | API endpoints, key handling, backup, report |
+| `tokenproof_core/agent.py` | What the model is asked, which candidates are refused, when to stop |
+| `tokenproof_core/stats.py` | Intervals, verdicts, cost and energy formulas |
+| `tokenproof_core/checks.py` | Exact-match and rule checks |
+| `tokenproof_core/llm.py` | OpenAI-compatible client for Groq, Gemini and OpenRouter |
+| `public/index.html` | The page; drives the loop one request at a time |
+
+### Endpoints
+| Endpoint | Model calls | Returns |
+|---|---|---|
+| `POST /api/rewrite` | 1 | A shorter prompt |
+| `POST /api/case` | 2, or 3 with the judge | Old and new replies and whether the case passed |
+| `POST /api/agent/step` | 0 or 1 | `test`, `rejected`, `finish` or `give_up` |
+| `POST /api/agent/try` | 1 | Whether a candidate answered one case correctly |
+| `POST /api/report` | 0 | Verdict, intervals, tokens, cost, energy estimate |
+
+The server keeps no state. The page holds the history and sends it with each step, which
+keeps every request short enough for serverless hosting.
+
+### Agent loop
+```
+propose a shorter prompt  ──► refused? (empty, not shorter, repeated, copies a test message)
+        ▲                         │ no
+        │                         ▼
+   read mistakes  ◄────────  test on development cases
+                                  │ perfect score, or rounds used up
+                                  ▼
+                    final check on held-out cases ──► approve / reject / need more data
+```
+The language model only writes prompts. Code decides what is refused, when to stop and
+which attempt is kept: the most accurate, then the shortest, and only if it meets the
+required rate on the development cases. This is a single evaluator-optimizer loop, not a
+multi-agent system.
+
+### Verdicts
+**With correct answers** both prompts are scored by exact match.
+
+- Accuracy change bound: `lower(only new right) − upper(only old right)`, using 95% Wilson
+  bounds. The bound is conservative.
+- **Approve:** the lower bound is above minus the allowed drop (default 10 points), and the
+  new prompt's accuracy meets the required rate (default 90%).
+- **Reject:** the whole range is below the allowed drop, or the upper bound of the new
+  prompt's accuracy is below the required rate.
+- **Need more data:** otherwise. With no disagreements you need at least 35 cases.
 
 Exact match suits classification and short extraction, not summaries.
 
-**Without correct answers**: rule checks and an AI judge measure whether the two replies
+**Without correct answers** rule checks and an AI judge measure whether the two replies
 match. This shows consistency, not correctness.
 
-The 36-message example makes about 72 model calls plus one rewrite. Finished cases are kept
-on the page, so **Run the proof** again resumes after a rate limit.
-
-The example messages were written for this demo and are not an independent benchmark.
+### Other formulas
+- Cost per call: `(input tokens × input price + output tokens × output price) / 1,000,000`
+- Break-even calls: `money spent optimising / saving per call`
+- 90% output limit: split conformal, the `ceil((n+1) × 0.9)`-th smallest output length
+- Energy: `input tokens × 0.1 J + output tokens × 0.5 J`, assumed coefficients
 
 ## Backup provider
-If the first provider returns a rate limit (429), a server error or cannot be reached,
-the whole test case is rerun on the backup, so both prompts are always compared on the
-same model. The report lists which models ran. Results pooled across two models are
-harder to interpret, and cost uses one set of prices, so prefer a single-model run for
-numbers you publish.
+On a rate limit (429), server error or network failure, the call or test case is rerun on
+the backup. In **Run the proof**, both prompts of a case always use the same model. The
+report lists which models ran. Use one model for numbers you publish: agent testing and
+results mixed across models are harder to interpret.
 
 ## Run locally
 ```bash
@@ -47,6 +151,8 @@ pip install -r requirements-dev.txt
 uvicorn app:app --reload
 pytest
 ```
+For server keys locally: `cp .env.example .env`, fill it in, then
+`uvicorn app:app --reload --env-file .env`.
 
 ## Deploy
 Import the repository into Vercel. To use server keys, add these under
@@ -59,33 +165,28 @@ Settings, Environment Variables, then redeploy:
 | `GEMINI_API_KEY` | Your Google AI Studio key |
 | `OPENROUTER_API_KEY` | Optional |
 
-Server keys are disabled unless `APP_PASSWORD` is set. Without these variables,
-users bring their own keys.
-
-For local runs: `cp .env.example .env`, fill it in, then
-`uvicorn app:app --reload --env-file .env`.
+Server keys are disabled unless `APP_PASSWORD` is set. Without these variables, users bring
+their own keys.
 
 ## Privacy
-API keys are passed through to the chosen provider per request and are not stored
-or logged by this code.
+API keys are passed through to the chosen provider per request and are not stored or logged
+by this code. Test messages and prompts are sent to that provider, so use public or made-up
+data on free tiers.
 
 ## Limits
-- "Equivalent" means passed the rules and the judge on your inputs. It is not a guarantee.
-- The judge is the same model that answered, and is not yet calibrated against human labels.
+- "Approve" covers your test cases and one model. It is not a guarantee.
+- Reusing held-out messages after seeing their results makes the final check weaker.
 - The 90% output limit assumes future inputs resemble the tested ones.
-- Energy is a linear estimate with placeholder coefficients, not a measurement.
+- Energy is an estimate with placeholder coefficients.
 
 ## Changelog
+- v2.0: agent loop with held-out final check, new recorded result, roadmap and design notes.
 - v1.3.2: reject a shorter prompt whose accuracy is clearly below the required rate.
 - v1.3.1: the backup reason shows the status only, not the provider's error text.
-- v1.3: correct answers, paired accuracy comparison, 36-case example, resume, backup reason, recorded result.
+- v1.3: correct answers, paired accuracy comparison, 36-case example, resume, backup reason.
 - v1.2.3: retry the report on network failure without rerunning tests.
 - v1.2.2: errors name the empty or invalid field.
 - v1.2.1: fix API routes returning 404 on Vercel.
 - v1.2: server keys from environment variables, protected by an app password.
 - v1.1: optional backup provider.
 - v1: rewrite, comparison tests and report.
-
-## Next
-Agent loop that proposes and tests several rewrites, judge calibration, measured
-energy coefficients, and a benchmark against LLMLingua-2.
