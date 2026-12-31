@@ -75,6 +75,7 @@ or logged by this code.
 - Energy is a linear estimate with placeholder coefficients, not a measurement.
 
 ## Changelog
+- v1.3.1: the backup reason shows the status only, not the provider's error text.
 - v1.3: correct answers, paired accuracy comparison, 36-case example, resume, backup reason, recorded result.
 - v1.2.3: retry the report on network failure without rerunning tests.
 - v1.2.2: errors name the empty or invalid field.

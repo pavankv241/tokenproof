@@ -164,8 +164,19 @@ def test_report_accuracy(right, verdict):
     assert res["accuracy"]["new"] == (1 if right else 0)
 
 
+def test_switch_reason_hides_error_body(monkeypatch):
+    async def chat(provider, key, model, system, user):
+        if provider == "groq":
+            raise llm.LLMError("groq returned 429: org_secret", retryable=True)
+        return {"text": "billing", "input_tokens": 1, "output_tokens": 1}
+
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP}).json()
+    assert res["switch_reason"] == "groq returned 429"
+
+
 def test_switch_reason(monkeypatch):
     chat, _ = failing_chat(True)
     monkeypatch.setattr(llm, "chat", chat)
     res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP}).json()
-    assert res["switch_reason"] == "groq: limit"
+    assert res["switch_reason"] == "limit"

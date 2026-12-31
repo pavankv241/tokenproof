@@ -114,7 +114,8 @@ async def with_backup(req: WithBackup, task):
     except llm.LLMError as first:
         if not (first.retryable and req.backup):
             raise HTTPException(502, str(first)) from None
-        reason = f"{req.provider}: {first}"
+        # Status only: provider error bodies can contain account details.
+        reason = str(first).split(":")[0]
         try:
             result, used = await task(req.backup), req.backup
         except llm.LLMError as second:
