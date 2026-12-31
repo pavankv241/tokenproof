@@ -7,17 +7,18 @@ Finds cheaper LLM prompts and only approves them with evidence that behaviour he
 **Question it answers:** can a system prompt be made shorter without making the answers worse?
 
 ## Results so far
-Run on 31 December 2026, 36 customer messages written for this demo, exact-match answers.
+31 December 2026, customer message classification (billing, bug, other), exact-match
+answers, messages written for this demo.
 
-| Shorter prompt | Correct | Verdict |
-|---|---|---|
-| An earlier shorter prompt | 28 of 36 (original: 36 of 36) | Rejected under the current rules |
-| A hand-written prompt | 36 of 36 | Approve, 93 → 58 input tokens (38% fewer) |
-| The agent's prompt, passed in round 1 | 40 of 40 held-out (original: 40 of 40) | Approve, 92 → 77 input tokens (16% fewer) |
+| Run | Shorter prompt | Verdict | Input tokens per call |
+|---|---|---|---|
+| Agent, 3 rounds | `Classify the message: billing, bug, other. Reply with only the lowercase category name.` 40 of 40 held-out | Approve | 74 → 29 (61% fewer), Gemini |
+| Agent, stopped at first pass (earlier version) | 40 of 40 held-out | Approve | 92 → 77 (16% fewer), two models |
+| Hand-written prompt | 36 of 36 | Approve | 93 → 58 (38% fewer), two models |
+| An earlier shorter prompt | 28 of 36, original 36 of 36 | Rejected under current rules | 75 → 57, two models |
 
-These runs mixed two models because of free-tier rate limits. These are small demo sets,
-not a benchmark. There is one real agent run so far. It stopped at the first prompt that
-passed, so it saved less than the hand-written one.
+Token counts differ between models, so compare the two numbers within a run, not across
+runs. This is one simple task with a deliberately wordy original, not a benchmark.
 
 ## Using the app
 1. Get a key from [Groq](https://console.groq.com/keys), and optionally a backup key from

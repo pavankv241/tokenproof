@@ -19,18 +19,19 @@
 <p>Cheaper prompts, with evidence that behaviour held.</p>
 <details>
  <summary>See a recorded result (no key needed)</summary>
- <p>Real run on 31 December 2026. 36 customer messages written for this demo, exact-match answers. Groq gpt-oss-120b ran 10 and Gemini 3.5 Flash-Lite ran 26 (rate limits). The shorter prompt was written by hand.</p>
+ <p>Real agent run on 31 December 2026. Three rounds on 36 customer messages, then a final check on 40 messages the agent never saw. All messages were written for this demo; answers are exact-match. Final check on Gemini 3.5 Flash-Lite.</p>
  <pre>Original:  You are a very helpful assistant. Your job is to classify customer messages. Please read the customer message carefully. Classify the message into exactly one of these categories: billing, bug, other. It is very important that you reply with only the category name. Reply with only the category name in lowercase and nothing else.
 
-Shorter:   Classify the customer message as billing, bug or other. Use other if it is not about billing or a bug. Reply with only that one word in lowercase.</pre>
+Round 1:   Classify each customer message into exactly one category: billing, bug, other. Respond with only the lowercase category name and nothing else.   (36/36)
+Round 2:   Classify the message as: billing, bug, or other. Reply with only the lowercase category name.   (36/36)
+Round 3:   Classify the message: billing, bug, other. Reply with only the lowercase category name.   (36/36, kept)</pre>
  <table>
   <tr><th>Verdict</th><td>Approve</td></tr>
-  <tr><th>Correct</th><td>36 of 36 (95% range 90.4% to 100%)</td></tr>
-  <tr><th>Accuracy, original → shorter</th><td>100% → 100% (change range -9.6% to 9.6%)</td></tr>
-  <tr><th>Input tokens per call</th><td>93 → 58 (38% fewer)</td></tr>
-  <tr><th>Output tokens per call</th><td>12 → 14</td></tr>
+  <tr><th>Final check</th><td>40 of 40 (95% range 91.2% to 100%)</td></tr>
+  <tr><th>Accuracy, original → shorter</th><td>100% → 100% (change range -8.8% to 8.8%)</td></tr>
+  <tr><th>Input tokens per call</th><td>74 → 29 (61% fewer)</td></tr>
+  <tr><th>Output tokens per call</th><td>1 → 1</td></tr>
  </table>
- <p>Agent run, same day: its first prompt passed all 36 test messages, then 40 of 40 messages it never saw. Approve, input tokens 92 → 77 (16% fewer).</p>
 </details>
 
 <div class="row">
