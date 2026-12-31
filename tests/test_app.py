@@ -155,13 +155,22 @@ def test_expected_answer_skips_judge(monkeypatch):
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("right,verdict", [(True, "approve"), (False, "need_more_data")])
+@pytest.mark.parametrize("right,verdict", [(True, "approve"), (False, "reject")])
 def test_report_accuracy(right, verdict):
     case = {"passed": right, "old_correct": right, "new_correct": right, "original_input_tokens": 72,
             "original_output_tokens": 1, "new_input_tokens": 45, "new_output_tokens": 1}
     res = TestClient(index.app).post("/api/report", json={"cases": [case] * 36}).json()
     assert res["verdict"] == verdict
     assert res["accuracy"]["new"] == (1 if right else 0)
+
+
+@pytest.mark.parametrize("wrong,verdict", [(8, "reject"), (4, "need_more_data")])
+def test_reject_when_clearly_below_required(wrong, verdict):
+    case = {"passed": True, "old_correct": True, "new_correct": True, "original_input_tokens": 75,
+            "original_output_tokens": 17, "new_input_tokens": 57, "new_output_tokens": 20}
+    cases = [case] * (36 - wrong) + [{**case, "passed": False, "new_correct": False}] * wrong
+    res = TestClient(index.app).post("/api/report", json={"cases": cases}).json()
+    assert res["verdict"] == verdict
 
 
 def test_switch_reason_hides_error_body(monkeypatch):

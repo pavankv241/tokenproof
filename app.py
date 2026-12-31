@@ -213,6 +213,9 @@ def report(req: ReportRequest):
         # "No worse than a bad prompt" is not enough to approve.
         if result == "approve" and new_right / n < req.required:
             result = "need_more_data"
+        # Confidently below the bar is a rejection, however small the drop from the original.
+        if stats.wilson_upper(new_right, n) < req.required:
+            result = "reject"
         accuracy = {"original": old_right / n, "new": new_right / n, "better": better, "worse": worse,
                     "difference_low": low, "difference_high": high}
     return {

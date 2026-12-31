@@ -21,7 +21,8 @@ Finds cheaper prompts and shows the evidence that behaviour held.
 match. The shorter prompt is approved when the lower bound of its accuracy change is above
 minus the allowed drop (default 10 points) and its own accuracy meets the required rate.
 The bound is conservative, built from Wilson intervals on the cases where only one prompt
-was right. With no disagreements you need at least 35 cases.
+was right. With no disagreements you need at least 35 cases. The shorter prompt is rejected when
+even the upper bound of its own accuracy is below the required rate.
 
 Exact match suits classification and short extraction, not summaries.
 
@@ -75,6 +76,7 @@ or logged by this code.
 - Energy is a linear estimate with placeholder coefficients, not a measurement.
 
 ## Changelog
+- v1.3.2: reject a shorter prompt whose accuracy is clearly below the required rate.
 - v1.3.1: the backup reason shows the status only, not the provider's error text.
 - v1.3: correct answers, paired accuracy comparison, 36-case example, resume, backup reason, recorded result.
 - v1.2.3: retry the report on network failure without rerunning tests.
