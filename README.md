@@ -60,6 +60,12 @@ First real extraction run (31 December 2026, 1 round, two models): 39 of 40 test
 one unclear held-out message ("Can we pay by bank transfer?") was reworded, so later runs are not
 exactly comparable.
 
+Second run (same day, 3 rounds): each round scored 38 of 40 and the shortest (round 2) was
+kept. It got 56 of 60 held-out against 58 of 60 for the original, on Gemini. **Need more data:**
+the accuracy change could be as low as -11.4 points, just past the 10 allowed. Input tokens
+310 → 236 (24% fewer). The order ID rule was recovered; all four misses were `category`, mostly
+where `bug` and `other` are close.
+
 ## Roadmap
 
 ### Built
