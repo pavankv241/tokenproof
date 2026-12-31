@@ -269,3 +269,26 @@ def test_agent_try_scores_one_case(monkeypatch):
     body = {"provider": "groq", "api_key": "k", "model": "m", "new_prompt": "short", "case_input": "crash", "expected": "bug"}
     res = TestClient(index.app).post("/api/agent/try", json=body).json()
     assert res["correct"] is True and len(calls) == 1
+
+
+WANT = '{"category": "billing", "amount": 499, "order_id": null, "urgent": false}'
+
+
+@pytest.mark.parametrize("output,wrong", [
+    ('```json\n{"urgent": false, "order_id": null, "amount": 499.0, "category": "billing"}\n```', []),
+    ('{"category": "billing", "amount": "499", "order_id": null, "urgent": 0}', ["amount", "urgent"]),
+    ('{"category": "billing", "amount": 499, "urgent": false, "note": 1}', ["note", "order_id"]),
+    ("billing", ["not valid JSON"]),
+    ("[1]", ["not a JSON object"]),
+])
+def test_json_answers_are_compared_by_field(output, wrong):
+    assert checks.wrong_fields(output, WANT) == wrong
+    assert checks.is_correct(output, WANT) is (not wrong)
+
+
+@pytest.mark.parametrize("task,dev,holdout", [("classification", 36, 40), ("extraction", 40, 60)])
+def test_examples(task, dev, holdout):
+    data = TestClient(index.app).get(f"/api/example/{task}").json()
+    assert (len(data["cases"]), len(data["holdout"])) == (dev, holdout)
+    inputs = [line.rsplit("|", 1)[0] for line in data["cases"] + data["holdout"]]
+    assert len(set(inputs)) == len(inputs)

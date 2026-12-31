@@ -24,7 +24,7 @@ runs. This is one simple task with a deliberately wordy original, not a benchmar
 1. Get a key from [Groq](https://console.groq.com/keys), and optionally a backup key from
    [Google AI Studio](https://aistudio.google.com/apikey).
 2. Paste the keys into the page, or set them on the server and enter the app password.
-3. Click **Load example**.
+3. Choose an example task and click **Load example**.
 
 **Test one prompt:** **Suggest a shorter prompt** (or write your own), then **Run the proof**.
 
@@ -45,6 +45,16 @@ stopping it early would distort the statistics.
 Free tiers can hit rate limits. Finished calls are kept on the page, so clicking the same
 button again resumes. Reloading the page loses them.
 
+## Tasks
+| Task | Answer | Test / final-check messages | Calls: agent 1 round / 3 rounds |
+|---|---|---|---|
+| Classification | one of three labels | 36 / 40 | about 117 / up to 191 |
+| Extraction | JSON: category, amount, order ID, urgent | 40 / 60 | about 161 / up to 241 |
+
+JSON answers are compared field by field. Field order, spacing and code fences are ignored;
+types are not, so `"499"` does not match `499`. All messages are made up. No real-model
+extraction result is recorded yet.
+
 ## Roadmap
 
 ### Built
@@ -64,13 +74,13 @@ button again resumes. Reloading the page loses them.
 |---|---|
 | Energy | A linear placeholder estimate; nothing is measured |
 | AI judge | Not calibrated against human labels |
-| Datasets | One small hand-written classification set |
+| Datasets | Two small made-up sets: 76 classification and 100 extraction cases |
 
 ### To build, in order
 | # | Work | Done when |
 |---|---|---|
 | 1 | Record real agent runs | Several runs per model, with rounds used, verdict and tokens saved |
-| 2 | Larger labelled datasets (classification and extraction) | At least 200 cases per task, split into development and held-out |
+| 2 | Grow both datasets | At least 200 cases per task, split into development and held-out |
 | 3 | Baseline comparison: section removal and LLMLingua-2 | A table of accuracy and tokens for each method on the same held-out cases |
 | 4 | Better statistics | Score-based paired interval (Tango), bootstrap for savings, sequential testing to save calls |
 | 5 | Multi-objective search | Several candidates per round; Pareto front of accuracy, tokens and latency |
@@ -93,7 +103,8 @@ Thermal modelling, a command-line tool and a research paper.
 | `app.py` | API endpoints, key handling, backup, report |
 | `tokenproof_core/agent.py` | What the model is asked, which candidates are refused, when to stop |
 | `tokenproof_core/stats.py` | Intervals, verdicts, cost and energy formulas |
-| `tokenproof_core/checks.py` | Exact-match and rule checks |
+| `tokenproof_core/checks.py` | Exact-match, JSON field and rule checks |
+| `tokenproof_core/examples.py` | The made-up example data |
 | `tokenproof_core/llm.py` | OpenAI-compatible client for Groq, Gemini and OpenRouter |
 | `public/index.html` | The page; drives the loop one request at a time |
 
@@ -125,7 +136,7 @@ required rate on the development cases. This is a single evaluator-optimizer loo
 multi-agent system.
 
 ### Verdicts
-**With correct answers** both prompts are scored by exact match.
+**With correct answers** both prompts are scored by exact match, or field by field for JSON.
 
 - Accuracy change bound: `lower(only new right) − upper(only old right)`, using 95% Wilson
   bounds. The bound is conservative.
@@ -135,7 +146,7 @@ multi-agent system.
   prompt's accuracy is below the required rate.
 - **Need more data:** otherwise. With no disagreements you need at least 35 cases.
 
-Exact match suits classification and short extraction, not summaries.
+This suits classification and extraction, not summaries.
 
 **Without correct answers** rule checks and an AI judge measure whether the two replies
 match. This shows consistency, not correctness.
@@ -187,6 +198,7 @@ data on free tiers.
 - Energy is an estimate with placeholder coefficients.
 
 ## Changelog
+- v3.0: email extraction task with JSON field scoring and a task picker.
 - v2.2: after a prompt passes, the agent uses its remaining rounds to find a shorter one.
 - v2.1: the agent stops testing a prompt once it cannot pass.
 - v2.0: agent loop with held-out final check, new recorded result, roadmap and design notes.

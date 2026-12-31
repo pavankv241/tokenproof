@@ -49,6 +49,7 @@ Round 3:   Classify the message: billing, bug, other. Reply with only the lowerc
 
 <label>Original system prompt<textarea id="original" rows="6"></textarea></label>
 <button id="rewriteBtn">Suggest a shorter prompt</button><button id="exampleBtn">Load example</button>
+<label>Example task<select id="task"><option value="classification">Sort messages into three labels</option><option value="extraction">Pull details from emails as JSON (harder)</option></select></label>
 <label>Shorter prompt (you can edit it)<textarea id="shorter" rows="5"></textarea></label>
 
 <label>Test inputs, one per line. Optional correct answer after a | sign, on every line or none<textarea id="cases" rows="6"></textarea></label>
@@ -116,11 +117,17 @@ async function guard(button, fn) {
   button.disabled = false;
 }
 
-$("exampleBtn").onclick = () => {
-  $("original").value = "You are a very helpful assistant. Your job is to classify customer messages. Please read the customer message carefully. Classify the message into exactly one of these categories: billing, bug, other. It is very important that you reply with only the category name. Reply with only the category name in lowercase and nothing else.";
-  $("cases").value = ["I was charged twice this month | billing", "Where is my invoice? | billing", "Please refund my last payment | billing", "My card was declined but money left my account | billing", "Why did my subscription price go up? | billing", "I cancelled last week but was billed again | billing", "Can you send a receipt for March? | billing", "How do I change the card on my account? | billing", "The discount code was not applied to my bill | billing", "I need a VAT number added to my invoice | billing", "You took money after my free trial without telling me | billing", "Can I pay yearly instead of monthly? | billing", "The app crashes when I upload a photo | bug", "Login button does nothing | bug", "The page is blank after sign in | bug", "Notifications arrive twice on my phone | bug", "Search returns an error every time | bug", "The export file downloads as empty | bug", "Dark mode makes the text invisible | bug", "The video freezes after ten seconds | bug", "I get a 500 error when saving my profile | bug", "The calendar shows the wrong dates | bug", "Password reset link says it is broken | bug", "The app logs me out every few minutes | bug", "Do you have an office in Pune? | other", "I love the new design | other", "Can I change my username? | other", "Are you hiring backend engineers? | other", "What are your support hours? | other", "Is there an Android version planned? | other", "How do I delete my account? | other", "Do you offer a student programme? | other", "Thanks, your team was very helpful | other", "Where can I read your privacy policy? | other", "Can I invite a friend to my team? | other", "Do you support the Kannada language? | other"].join("\n");
-  $("holdout").value = ["My bank shows two payments for one order | billing", "Send me last year's invoices please | billing", "I want my money back for the annual plan | billing", "Why was I charged in dollars instead of rupees? | billing", "The UPI payment went through but my plan is still free | billing", "Can you update the company name on our invoice? | billing", "I was billed for five seats but we only have three | billing", "How do I stop automatic renewal payments? | billing", "Is there a discount if I pay for two years? | billing", "My payment failed twice this morning | billing", "The receipt shows the wrong amount | billing", "When is my next payment due? | billing", "Can we pay by bank transfer? | billing", "I still have not received my refund | billing", "The app freezes when I open settings | bug", "I cannot sign in even with the correct password | bug", "Images do not load on the dashboard | bug", "The save button is greyed out and never activates | bug", "My notes disappeared after the latest update | bug", "The website shows error 404 on the help page | bug", "Audio is out of sync during calls | bug", "The mobile app drains my battery very fast | bug", "Filters reset every time I refresh | bug", "Uploading a CSV gives a blank screen | bug", "The verification email never arrives | bug", "Text overlaps the buttons on my tablet | bug", "Scrolling jumps back to the top by itself | bug", "Do you have a public roadmap? | other", "I want to apply for an internship | other", "Which countries do you operate in? | other", "Can I get a demo for my college club? | other", "Your onboarding video was great | other", "How do I change the app language? | other", "Do you have a partner programme? | other", "Where can I find your terms of service? | other", "Can I use your logo in my blog post? | other", "Is my data stored in India? | other", "Who founded your company? | other", "Could you add a calendar view in future? | other", "How do I export my contacts? | other"].join("\n");
-};
+$("exampleBtn").onclick = e => guard(e.target, async () => {
+  const r = await fetch("/api/example/" + $("task").value);
+  if (!r.ok) throw new Error("Could not load the example (" + r.status + ")");
+  const data = await r.json();
+  // A shorter prompt written for another task would be meaningless here.
+  if ($("original").value && $("original").value !== data.original) $("shorter").value = "";
+  $("original").value = data.original;
+  $("cases").value = data.cases.join("\n");
+  $("holdout").value = data.holdout.join("\n");
+  $("status").textContent = "Example loaded.";
+});
 
 $("rewriteBtn").onclick = e => guard(e.target, async () => {
   $("status").textContent = "Rewriting...";
@@ -237,7 +244,7 @@ $("agentBtn").onclick = e => guard(e.target, async () => {
       const r = await cached("/api/agent/try", {new_prompt: step.prompt, case_input: input, expected}, `Round ${round}, test ${i + 1} of ${dev.length}`);
       spend(r);
       tested++;
-      if (!r.correct) failures.push({input, expected, got: r.text});
+      if (!r.correct) failures.push({input, expected, got: r.text + (r.wrong.length ? `  (wrong: ${r.wrong.join(", ")})` : "")});
       // It can no longer reach the required rate, so stop paying for more tests.
       if (failures.length > step.max_mistakes) break;
     }

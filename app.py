@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, SecretStr
 
 from tokenproof_core import agent, checks, llm, stats
+from tokenproof_core.examples import EXAMPLES
 
 app = FastAPI(title="TokenProof")
 INDEX = Path(__file__).resolve().parent / "public" / "index.html"
@@ -156,6 +157,11 @@ def home():
     return FileResponse(INDEX)
 
 
+@app.get("/api/example/{task}")
+def example(task: Literal["classification", "extraction"]):
+    return EXAMPLES[task]
+
+
 @app.post("/api/rewrite")
 async def rewrite(req: RewriteRequest):
     reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), REWRITER, f"<prompt>\n{req.prompt}\n</prompt>"))
@@ -192,7 +198,8 @@ async def agent_step(req: StepRequest):
 async def agent_try(req: TryRequest):
     """Score a candidate on one development case. One model call."""
     reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), req.new_prompt, req.case_input))
-    return {**reply, "correct": checks.is_correct(reply["text"], req.expected)}
+    return {**reply, "correct": checks.is_correct(reply["text"], req.expected),
+            "wrong": checks.wrong_fields(reply["text"], req.expected)}
 
 
 @app.post("/api/case")
@@ -214,7 +221,8 @@ async def compare(provider: Provider, req: CaseRequest) -> dict:
         old_correct = not checks.check_rules(old["text"], old["text"], req.rules.model_dump()) and checks.is_correct(old["text"], req.expected)
         new_correct = not failures and checks.is_correct(new["text"], req.expected)
         if not new_correct and not failures:
-            failures.append(f"wrong answer, expected {req.expected.strip()}")
+            wrong = checks.wrong_fields(new["text"], req.expected)
+            failures.append(f"wrong fields: {', '.join(wrong)}" if wrong else f"wrong answer, expected {req.expected.strip()}")
     # Otherwise call the judge only if the free rule checks passed and the text differs.
     elif not failures and old["text"].strip() != new["text"].strip():
         judged = True
