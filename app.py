@@ -181,7 +181,8 @@ async def agent_step(req: StepRequest):
     reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), agent.SYSTEM, user))
     prompt = clean_prompt(reply["text"])
     reason = agent.problem(prompt, req.original_prompt, history, req.dev_inputs)
-    return {**reply, "action": "rejected" if reason else "test", "prompt": prompt, "reason": reason}
+    limit = agent.allowed_mistakes(req.required, len(req.dev_inputs))
+    return {**reply, "action": "rejected" if reason else "test", "prompt": prompt, "reason": reason, "max_mistakes": limit}
 
 
 @app.post("/api/agent/try")

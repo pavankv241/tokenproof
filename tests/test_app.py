@@ -216,6 +216,10 @@ def test_agent_refuses_bad_candidates():
     assert agent.problem(f"If '{message}' say billing", original, [], [message]) == "it copied a test message into the prompt"
 
 
+def test_agent_allowed_mistakes():
+    assert [agent.allowed_mistakes(0.9, n) for n in (10, 36, 5)] == [1, 3, 0]
+
+
 STEP = {"provider": "groq", "api_key": "k", "model": "m", "original_prompt": "a long original prompt", "dev_inputs": ["x"]}
 
 
@@ -229,7 +233,7 @@ def test_agent_step_learns_from_mistakes(monkeypatch):
     monkeypatch.setattr(llm, "chat", chat)
     history = [{**attempt(9, prompt="first try"), "failures": [{"input": "refund me", "expected": "billing", "got": "other"}]}]
     res = TestClient(index.app).post("/api/agent/step", json={**STEP, "history": history}).json()
-    assert (res["action"], res["prompt"]) == ("test", "better")
+    assert (res["action"], res["prompt"], res["max_mistakes"]) == ("test", "better", 0)
     assert "refund me" in seen[0] and "first try" in seen[0]
 
 

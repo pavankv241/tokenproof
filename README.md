@@ -33,7 +33,11 @@ and tries again, then checks the best prompt on messages it never saw.
 |---|---|
 | Run the proof | 72, plus 1 for a suggestion |
 | Run the agent, one round | about 117 (1 proposal, 36 tests, 80 final-check calls) |
-| Run the agent, three rounds | about 191 |
+| Run the agent, three rounds | up to about 191 |
+
+A round stops testing as soon as the prompt has too many mistakes to meet the required rate
+(4 of 36 at 90%), so failing attempts cost less. The final check always runs in full, because
+stopping it early would distort the statistics.
 
 Free tiers can hit rate limits. Finished calls are kept on the page, so clicking the same
 button again resumes. Reloading the page loses them.
@@ -180,6 +184,7 @@ data on free tiers.
 - Energy is an estimate with placeholder coefficients.
 
 ## Changelog
+- v2.1: the agent stops testing a prompt once it cannot pass.
 - v2.0: agent loop with held-out final check, new recorded result, roadmap and design notes.
 - v1.3.2: reject a shorter prompt whose accuracy is clearly below the required rate.
 - v1.3.1: the backup reason shows the status only, not the provider's error text.

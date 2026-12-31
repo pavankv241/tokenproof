@@ -43,6 +43,11 @@ def problem(candidate: str, original: str, history: list[dict], inputs: list[str
     return None
 
 
+def allowed_mistakes(required: float, total: int) -> int:
+    """One more mistake than this and the attempt cannot meet the required rate."""
+    return int((1 - required) * total + 1e-9)
+
+
 def decide(history: list[dict], required: float, max_rounds: int) -> tuple[str, dict | None]:
     """Return ("propose" | "finish" | "give_up", best tested attempt).
 

@@ -148,6 +148,13 @@ function parseLines(id) {
     return at < 0 ? {input: line, expected: ""} : {input: line.slice(0, at).trim(), expected: line.slice(at + 1).trim()};
   });
 }
+// Alternate the labels, so an attempt that stops early has met every kind of message.
+function mix(items) {
+  const byLabel = {};
+  items.forEach(p => (byLabel[p.expected.toLowerCase()] ||= []).push(p));
+  const groups = Object.values(byLabel);
+  return items.map((_, i) => groups.map(g => g[i])).flat().filter(Boolean);
+}
 const settings = () => [$("provider").value, $("model").value, $("bprovider").value, $("bmodel").value];
 
 // Cached so a rerun resumes; retried so a short rate limit does not end the run.
@@ -223,13 +230,17 @@ $("agentBtn").onclick = e => guard(e.target, async () => {
       continue;
     }
     const failures = [];
-    for (const [i, {input, expected}] of dev.entries()) {
+    let tested = 0;
+    for (const [i, {input, expected}] of mix(dev).entries()) {
       const r = await cached("/api/agent/try", {new_prompt: step.prompt, case_input: input, expected}, `Round ${round}, test ${i + 1} of ${dev.length}`);
       spend(r);
+      tested++;
       if (!r.correct) failures.push({input, expected, got: r.text});
+      // It can no longer reach the required rate, so stop paying for more tests.
+      if (failures.length > step.max_mistakes) break;
     }
-    history.push({prompt: step.prompt, correct: dev.length - failures.length, total: dev.length, failures});
-    log(`Round ${round}: ${dev.length - failures.length} of ${dev.length} right`,
+    history.push({prompt: step.prompt, correct: tested - failures.length, total: tested, failures});
+    log(`Round ${round}: ${tested - failures.length} of ${tested} right` + (tested < dev.length ? `, stopped early (${dev.length - tested} tests skipped)` : ""),
       step.prompt + (failures.length ? "\n\nMistakes:\n" + failures.map(f => `${f.input}: expected ${f.expected}, got ${f.got}`).join("\n") : ""));
   }
   if (step.action === "give_up") {
