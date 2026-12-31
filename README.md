@@ -13,10 +13,11 @@ Run on 31 December 2026, 36 customer messages written for this demo, exact-match
 |---|---|---|
 | An earlier shorter prompt | 28 of 36 (original: 36 of 36) | Rejected under the current rules |
 | A hand-written prompt | 36 of 36 | Approve, 93 → 58 input tokens (38% fewer) |
+| The agent's prompt, passed in round 1 | 40 of 40 held-out (original: 40 of 40) | Approve, 92 → 77 input tokens (16% fewer) |
 
-Both runs mixed two models because of free-tier rate limits. These are small demo sets,
-not a benchmark. The agent loop has been tested with a fake model only; no real-model
-agent result is recorded yet.
+These runs mixed two models because of free-tier rate limits. These are small demo sets,
+not a benchmark. There is one real agent run so far. It stopped at the first prompt that
+passed, so it saved less than the hand-written one.
 
 ## Using the app
 1. Get a key from [Groq](https://console.groq.com/keys), and optionally a backup key from
