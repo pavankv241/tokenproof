@@ -13,16 +13,25 @@ FAILURES_SHOWN = 10
 
 
 def best_attempt(history: list[dict]) -> dict | None:
-    """The most accurate tested attempt, then the shortest."""
+    """The most accurate tested attempt. On a tie the combined one wins, then the shortest."""
     tested = [h for h in history if not h.get("rejected") and h.get("total")]
-    return max(tested, key=lambda h: (h["correct"] / h["total"], -len(h["prompt"])), default=None)
+    return max(tested, key=lambda h: (h["correct"] / h["total"], bool(h.get("combined")), -len(h["prompt"])), default=None)
 
 
 def perfect(attempt: dict | None) -> bool:
     return bool(attempt) and attempt["correct"] == attempt["total"]
 
 
-def request_text(original: str, history: list[dict]) -> str:
+def should_combine(history: list[dict], max_rounds: int) -> bool:
+    """One extra round when imperfect attempts tie for best, to merge their fixes."""
+    best = best_attempt(history)
+    if len(history) != max_rounds or not best or perfect(best):
+        return False
+    score = best["correct"] / best["total"]
+    return sum(not h.get("rejected") and bool(h.get("total")) and h["correct"] / h["total"] == score for h in history) > 1
+
+
+def request_text(original: str, history: list[dict], combine: bool = False) -> str:
     """What the model sees: the original, then the latest attempts and their mistakes."""
     parts = [f"<original>\n{original}\n</original>"]
     shown = history[-ATTEMPTS_SHOWN:]
@@ -40,6 +49,9 @@ def request_text(original: str, history: list[dict]) -> str:
                 lines.append("All correct. Now write a shorter prompt than this one.")
             note = "\n".join(lines)
         parts.append(f"<attempt>\n{item['prompt']}\n</attempt>\n<result>\n{note}\n</result>")
+    if combine:
+        parts.append("<task>Several attempts scored the same but made different mistakes. "
+                     "Write one prompt that keeps every fix and avoids all of those mistakes.</task>")
     return "\n".join(parts)
 
 
@@ -74,7 +86,7 @@ def decide(history: list[dict], required: float, max_rounds: int) -> tuple[str, 
     end the best attempt is kept only if it meets the required rate.
     """
     best = best_attempt(history)
-    if len(history) < max_rounds:
+    if len(history) < max_rounds or should_combine(history, max_rounds):
         return "propose", best
     if best and best["correct"] / best["total"] >= required:
         return "finish", best

@@ -69,7 +69,7 @@ Round 3:   Classify the message: billing, bug, other. Reply with only the lowerc
 <p>The agent writes a shorter prompt, tests it on the test inputs above, reads its mistakes and tries again. Once one passes, it uses the remaining rounds to try a shorter one. The best prompt is then checked on the messages below, which it never sees. Every line needs a correct answer. If you change things after seeing the final result, use new final messages.</p>
 <label>Final check messages (at least 35 to be able to approve)<textarea id="holdout" rows="6"></textarea></label>
 <div class="row"><label>Most rounds<input id="rounds" type="number" value="3" min="1" max="6"></label></div>
-<button id="agentBtn">Run the agent</button>
+<button id="agentBtn">Run the agent</button><button id="clearBtn">Clear saved progress</button>
 <p id="status" role="status"></p>
 <div id="agentLog"></div>
 <div id="result"></div>
@@ -80,7 +80,12 @@ const $ = id => document.getElementById(id);
 let rewriteUse = {input_tokens: 0, output_tokens: 0};
 let preferBackup = false;
 let switches = new Set();
-const cache = new Map();  // finished cases, so a rerun resumes instead of paying again
+// Finished calls are kept in this browser, so a long run can continue after a reload.
+// Replies and prompts only: keys and the password are never part of it.
+const STORE = "tokenproof-cache-1";
+const cache = new Map();
+try { JSON.parse(localStorage.getItem(STORE) || "[]").forEach(([k, v]) => cache.set(k, v)); } catch {}
+function saveCache() { try { localStorage.setItem(STORE, JSON.stringify([...cache])); } catch {} }
 const pick = p => ({provider: $(p + "provider").value, model: $(p + "model").value.trim(), api_key: $(p + "key").value.trim()});
 function auth() {
   const main = pick(""), password = $("password").value;
@@ -169,12 +174,16 @@ const settings = () => [$("provider").value, $("model").value, $("bprovider").va
 // Cached so a rerun resumes; retried so a short rate limit does not end the run.
 async function cached(path, body, label) {
   const key = JSON.stringify([path, body, settings()]);
-  if (cache.has(key)) return cache.get(key);
+  if (cache.has(key)) {
+    const saved = cache.get(key);
+    if (saved.switch_reason) switches.add(saved.switch_reason);
+    return saved;
+  }
   for (let attempt = 1; ; attempt++) {
     $("status").textContent = label + "...";
     try {
       const data = await post(path, {...auth(), ...body});
-      remember(data); cache.set(key, data);
+      remember(data); cache.set(key, data); saveCache();
       return data;
     } catch (e) {
       if (attempt === 4) throw new Error(`Stopped at ${label.toLowerCase()}: ${e.message}. Click the same button again to resume.`);
@@ -210,6 +219,11 @@ $("runBtn").onclick = e => guard(e.target, async () => {
   await runCases(parsed, "Testing");
 });
 
+$("clearBtn").onclick = () => {
+  cache.clear(); saveCache();
+  $("status").textContent = "Saved progress cleared. The next run starts fresh.";
+};
+
 $("agentBtn").onclick = e => guard(e.target, async () => {
   const dev = parseLines("cases"), holdout = parseLines("holdout");
   if (!dev.length || !holdout.length) throw new Error("The agent needs test inputs and final check messages.");
@@ -232,10 +246,10 @@ $("agentBtn").onclick = e => guard(e.target, async () => {
       required: $("required").value / 100, max_rounds: +$("rounds").value}, `Agent thinking, round ${history.length + 1}`);
     if (step.action === "finish" || step.action === "give_up") break;
     spend(step);
-    const round = history.length + 1;
+    const round = history.length + 1, extra = step.combined ? " (extra, combining fixes)" : "";
     if (step.action === "rejected") {
-      history.push({prompt: step.prompt, rejected: step.reason});
-      log(`Round ${round}: not tested, ${step.reason}`, step.prompt);
+      history.push({prompt: step.prompt, rejected: step.reason, combined: step.combined});
+      log(`Round ${round}${extra}: not tested, ${step.reason}`, step.prompt);
       continue;
     }
     const failures = [];
@@ -248,8 +262,8 @@ $("agentBtn").onclick = e => guard(e.target, async () => {
       // It can no longer reach the required rate, so stop paying for more tests.
       if (failures.length > step.max_mistakes) break;
     }
-    history.push({prompt: step.prompt, correct: tested - failures.length, total: tested, failures});
-    log(`Round ${round}: ${tested - failures.length} of ${tested} right` + (tested < dev.length ? `, stopped early (${dev.length - tested} tests skipped)` : ""),
+    history.push({prompt: step.prompt, correct: tested - failures.length, total: tested, failures, combined: step.combined});
+    log(`Round ${round}${extra}: ${tested - failures.length} of ${tested} right` + (tested < dev.length ? `, stopped early (${dev.length - tested} tests skipped)` : ""),
       step.prompt + (failures.length ? "\n\nMistakes:\n" + failures.map(f => `${f.input}: expected ${f.expected}, got ${f.got}`).join("\n") : ""));
   }
   if (step.action === "give_up") {

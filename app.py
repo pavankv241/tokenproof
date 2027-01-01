@@ -73,12 +73,13 @@ class Attempt(BaseModel):
     total: int = Field(default=0, ge=0)
     failures: list[Failure] = Field(default=[], max_length=500)
     rejected: str | None = Field(default=None, max_length=200)
+    combined: bool = False
 
 
 class StepRequest(WithBackup):
     original_prompt: str = Field(min_length=1, max_length=20000)
     dev_inputs: list[str] = Field(min_length=1, max_length=500)
-    history: list[Attempt] = Field(default=[], max_length=6)
+    history: list[Attempt] = Field(default=[], max_length=7)
     required: float = Field(default=0.9, gt=0, lt=1)
     max_rounds: int = Field(default=3, ge=1, le=6)
 
@@ -183,7 +184,8 @@ async def agent_step(req: StepRequest):
     action, best = agent.decide(history, req.required, req.max_rounds)
     if action != "propose":
         return {"action": action, "best": best, "input_tokens": 0, "output_tokens": 0, "used_backup": False}
-    user = agent.request_text(req.original_prompt, history)
+    combine = agent.should_combine(history, req.max_rounds)
+    user = agent.request_text(req.original_prompt, history, combine)
     reply = await with_backup(req, lambda p: call(p, req.password.get_secret_value(), agent.SYSTEM, user))
     prompt = clean_prompt(reply["text"])
     reason = agent.problem(prompt, req.original_prompt, history, req.dev_inputs)
@@ -191,7 +193,7 @@ async def agent_step(req: StepRequest):
     if best and best["correct"] / best["total"] >= req.required:
         # Doing worse than a passing attempt means it will not be kept, so stop even sooner.
         limit = min(limit, int((1 - best["correct"] / best["total"]) * len(req.dev_inputs) + 1e-9))
-    return {**reply, "action": "rejected" if reason else "test", "prompt": prompt, "reason": reason, "max_mistakes": limit}
+    return {**reply, "action": "rejected" if reason else "test", "prompt": prompt, "reason": reason, "max_mistakes": limit, "combined": combine}
 
 
 @app.post("/api/agent/try")

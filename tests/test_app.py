@@ -201,6 +201,8 @@ def attempt(correct, total=10, prompt="p", **extra):
     ([attempt(10)], "propose"),
     ([attempt(10), attempt(9), attempt(8)], "finish"),
     ([attempt(8), attempt(9), attempt(7)], "finish"),
+    ([attempt(9), attempt(9), attempt(7)], "propose"),
+    ([attempt(9), attempt(9), attempt(7), attempt(9, combined=True)], "finish"),
     ([attempt(8), attempt(7), attempt(6)], "give_up"),
     ([attempt(0, 0, rejected="it was empty")] * 3, "give_up"),
 ])
@@ -215,6 +217,14 @@ def test_agent_refuses_bad_candidates():
     assert agent.problem(original + " more", original, [], []) == "it was not shorter than the original"
     assert agent.problem("p", original, [attempt(1)], []) == "it repeated an earlier attempt"
     assert agent.problem(f"If '{message}' say billing", original, [], [message]) == "it copied a test message into the prompt"
+
+
+def test_agent_combines_tied_attempts():
+    tied = [attempt(9, prompt="aa"), attempt(9, prompt="b")]
+    assert agent.should_combine(tied, 2)
+    combined = attempt(9, prompt="a much longer combined prompt", combined=True)
+    assert agent.decide([*tied, combined], 0.9, 2)[1] == combined
+    assert "keeps every fix" in agent.request_text("o", tied, True)
 
 
 def test_agent_allowed_mistakes():
@@ -286,7 +296,7 @@ def test_json_answers_are_compared_by_field(output, wrong):
     assert checks.is_correct(output, WANT) is (not wrong)
 
 
-@pytest.mark.parametrize("task,dev,holdout", [("classification", 36, 40), ("extraction", 40, 60)])
+@pytest.mark.parametrize("task,dev,holdout", [("classification", 36, 40), ("extraction", 40, 120)])
 def test_examples(task, dev, holdout):
     data = TestClient(index.app).get(f"/api/example/{task}").json()
     assert (len(data["cases"]), len(data["holdout"])) == (dev, holdout)
