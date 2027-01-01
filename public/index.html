@@ -186,7 +186,8 @@ async function cached(path, body, label) {
       remember(data); cache.set(key, data); saveCache();
       return data;
     } catch (e) {
-      if (attempt === 4) throw new Error(`Stopped at ${label.toLowerCase()}: ${e.message}. Click the same button again to resume.`);
+      // A used-up quota will not recover in a minute, so stop instead of retrying.
+      if (attempt === 4 || (e.message.match(/quota used up/g) || []).length === 2) throw new Error(`Stopped at ${label.toLowerCase()}: ${e.message}. Click the same button again to resume.`);
       $("status").textContent = `${label} failed, waiting before retry ${attempt} of 3...`;
       await sleep(20000 * attempt);
     }

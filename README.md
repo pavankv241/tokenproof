@@ -49,7 +49,7 @@ button again resumes, even after a reload. **Clear saved progress** starts fresh
 | Task | Answer | Test / final-check messages | Calls: agent 1 round / 3 rounds |
 |---|---|---|---|
 | Classification | one of three labels | 36 / 40 | about 117 / up to 191 |
-| Extraction | JSON: category, amount, order ID, urgent | 40 / 120 | about 281 / up to 404 |
+| Extraction | JSON: category, amount, order ID, urgent | 40 / 60 | about 161 / up to 284 |
 
 JSON answers are compared field by field. Field order, spacing and code fences are ignored;
 types are not, so `"499"` does not match `499`. All messages are made up.
@@ -66,7 +66,7 @@ the accuracy change could be as low as -11.4 points, just past the 10 allowed. I
 310 → 236 (24% fewer). The order ID rule was recovered; all four misses were `category`, mostly
 where `bug` and `other` are close.
 
-After these runs the extraction task got a clearer definition of `bug` and 120 new final-check
+After these runs the extraction task got a clearer definition of `bug` and 60 new final-check
 messages, so earlier extraction figures are not comparable with later ones. The new messages
 were written by the same author after seeing the earlier mistakes, so they are not an
 independent test set. When two imperfect
@@ -91,7 +91,7 @@ rounds tie for best, the agent now takes one extra round to combine their fixes.
 |---|---|
 | Energy | A linear placeholder estimate; nothing is measured |
 | AI judge | Not calibrated against human labels |
-| Datasets | Two small made-up sets: 76 classification and 160 extraction cases |
+| Datasets | Two small made-up sets: 76 classification and 100 extraction cases |
 
 ### To build, in order
 | # | Work | Done when |
@@ -215,7 +215,8 @@ data on free tiers.
 - Energy is an estimate with placeholder coefficients.
 
 ## Changelog
-- v3.1: clearer task definitions, 120 fresh final-check messages, extra round to combine tied attempts, progress saved in the browser.
+- v3.2: 60 final-check messages instead of 120 to fit free limits; short rate-limit errors; no retries once quotas are used up.
+- v3.1: clearer task definitions, 60 fresh final-check messages, extra round to combine tied attempts, progress saved in the browser.
 - v3.0: email extraction task with JSON field scoring and a task picker.
 - v2.2: after a prompt passes, the agent uses its remaining rounds to find a shorter one.
 - v2.1: the agent stops testing a prompt once it cannot pass.

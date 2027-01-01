@@ -296,9 +296,19 @@ def test_json_answers_are_compared_by_field(output, wrong):
     assert checks.is_correct(output, WANT) is (not wrong)
 
 
-@pytest.mark.parametrize("task,dev,holdout", [("classification", 36, 40), ("extraction", 40, 120)])
+@pytest.mark.parametrize("task,dev,holdout", [("classification", 36, 40), ("extraction", 40, 60)])
 def test_examples(task, dev, holdout):
     data = TestClient(index.app).get(f"/api/example/{task}").json()
     assert (len(data["cases"]), len(data["holdout"])) == (dev, holdout)
     inputs = [line.rsplit("|", 1)[0] for line in data["cases"] + data["holdout"]]
     assert len(set(inputs)) == len(inputs)
+
+
+def test_rate_limit_errors_are_short_and_hide_the_account(monkeypatch):
+    async def chat(provider, key, model, system, user):
+        raise llm.LLMError(f"{provider} returned 429: org_secret, requests per day", retryable=True)
+
+    monkeypatch.setattr(llm, "chat", chat)
+    res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP})
+    assert res.status_code == 502
+    assert res.json()["detail"] == "Primary: groq returned 429 (quota used up) | Backup: gemini returned 429 (quota used up)"

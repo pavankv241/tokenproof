@@ -133,6 +133,14 @@ async def call(provider: Provider, password: str, system: str, user: str) -> dic
     return await llm.chat(provider.provider, key, provider.model, system, user)
 
 
+def brief(error: llm.LLMError) -> str:
+    text = str(error)
+    if " returned 429" not in text:
+        return text
+    daily = any(word in text.lower() for word in ("per day", "quota"))
+    return text.split(":")[0] + (" (quota used up)" if daily else " (rate limit)")
+
+
 async def with_backup(req: WithBackup, task):
     """Run task(provider); if the primary is rate limited or down, rerun all of it on the backup.
 
@@ -143,13 +151,13 @@ async def with_backup(req: WithBackup, task):
         result, used = await task(req), req
     except llm.LLMError as first:
         if not (first.retryable and req.backup):
-            raise HTTPException(502, str(first)) from None
+            raise HTTPException(502, brief(first)) from None
         # Status only: provider error bodies can contain account details.
         reason = str(first).split(":")[0]
         try:
             result, used = await task(req.backup), req.backup
         except llm.LLMError as second:
-            raise HTTPException(502, f"Primary: {first} | Backup: {second}") from None
+            raise HTTPException(502, f"Primary: {brief(first)} | Backup: {brief(second)}") from None
     return {**result, "provider": used.provider, "model": used.model, "used_backup": used is not req, "switch_reason": reason}
 
 
