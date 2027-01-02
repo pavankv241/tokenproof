@@ -121,6 +121,12 @@ comparison with an existing method. Steps 4 to 9 are research and product extens
 ### Out of scope for now
 Thermal modelling, a command-line tool and a research paper.
 
+## Baseline comparison (in progress)
+[`notebooks/llmlingua_baseline.ipynb`](notebooks/llmlingua_baseline.ipynb)
+([open in Colab](https://colab.research.google.com/github/pavankv241/tokenproof/blob/main/notebooks/llmlingua_baseline.ipynb))
+compresses the original prompts with LLMLingua-2. Each result is then tested with **Run the
+proof** on the same final-check messages. No results are recorded yet.
+
 ## Technical design
 
 ### Parts
