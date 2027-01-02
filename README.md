@@ -73,7 +73,12 @@ where `bug` and `other` are close.
 After these runs the extraction task got a clearer definition of `bug` and 60 new final-check
 messages, so earlier extraction figures are not comparable with later ones. The new messages
 were written by the same author after seeing the earlier mistakes, so they are not an
-independent test set. When two imperfect
+independent test set.
+
+Third run (2 January 2027, with the clearer prompt and new messages): rounds scored 37, 39 and
+39 of 40; the extra round combining their fixes scored 40 of 40. It got 60 of 60 held-out, as
+did the original. **Approve.** Input tokens 409 → 371 (9% fewer), output 62 → 61. The run used
+Gemini and Groq. The prompt is safe to swap on this set, but the saving is small. When two imperfect
 rounds tie for best, the agent now takes one extra round to combine their fixes.
 
 ## Roadmap
