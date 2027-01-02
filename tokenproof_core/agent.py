@@ -79,13 +79,16 @@ def allowed_mistakes(required: float, total: int) -> int:
     return int((1 - required) * total + 1e-9)
 
 
-def decide(history: list[dict], required: float, max_rounds: int) -> tuple[str, dict | None]:
+def decide(history: list[dict], required: float, max_rounds: int, shorten: bool = False) -> tuple[str, dict | None]:
     """Return ("propose" | "finish" | "give_up", best tested attempt).
 
-    Every round is used, so a passing prompt can still be made shorter. At the
-    end the best attempt is kept only if it meets the required rate.
+    A perfect score ends the run, to save calls, unless `shorten` asks for the
+    remaining rounds to be spent on a shorter prompt. At the end the best attempt
+    is kept only if it meets the required rate.
     """
     best = best_attempt(history)
+    if perfect(best) and not shorten:
+        return "finish", best
     if len(history) < max_rounds or should_combine(history, max_rounds):
         return "propose", best
     if best and best["correct"] / best["total"] >= required:

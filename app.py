@@ -92,6 +92,7 @@ class StepRequest(WithBackup):
     history: list[Attempt] = Field(default=[], max_length=7)
     required: float = Field(default=0.9, gt=0, lt=1)
     max_rounds: int = Field(default=3, ge=1, le=6)
+    shorten: bool = False
 
 
 class TryRequest(WithBackup):
@@ -199,7 +200,7 @@ def clean_prompt(text: str) -> str:
 async def agent_step(req: StepRequest):
     """One decision of the agent loop. The page keeps the history and runs the tests."""
     history = [a.model_dump() for a in req.history]
-    action, best = agent.decide(history, req.required, req.max_rounds)
+    action, best = agent.decide(history, req.required, req.max_rounds, req.shorten)
     if action != "propose":
         return {"action": action, "best": best, "input_tokens": 0, "output_tokens": 0, "used_backup": False}
     combine = agent.should_combine(history, req.max_rounds)

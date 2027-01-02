@@ -66,9 +66,10 @@ Round 3:   Classify the message: billing, bug, other. Reply with only the lowerc
 <button id="runBtn">Run the proof</button>
 
 <h2>Or let the agent do it</h2>
-<p>The agent writes a shorter prompt, tests it on the test inputs above, reads its mistakes and tries again. Once one passes, it uses the remaining rounds to try a shorter one. The best prompt is then checked on the messages below, which it never sees. Every line needs a correct answer. If you change things after seeing the final result, use new final messages.</p>
+<p>The agent writes a shorter prompt, tests it on the test inputs above, reads its mistakes and tries again. It stops at the first perfect score. The best prompt is then checked on the messages below, which it never sees. Every line needs a correct answer. If you change things after seeing the final result, use new final messages.</p>
 <label>Final check messages (at least 35 to be able to approve)<textarea id="holdout" rows="6"></textarea></label>
 <div class="row"><label>Most rounds<input id="rounds" type="number" value="3" min="1" max="6"></label></div>
+<label><input id="shorten" type="checkbox"> After a perfect score, keep looking for a shorter prompt (more calls)</label>
 <button id="agentBtn">Run the agent</button><button id="clearBtn">Clear saved progress</button>
 <p id="status" role="status"></p>
 <div id="agentLog"></div>
@@ -259,7 +260,7 @@ $("agentBtn").onclick = e => guard(e.target, async () => {
   let step;
   for (;;) {
     step = await cached("/api/agent/step", {original_prompt: original, dev_inputs: dev.map(p => p.input), history,
-      required: $("required").value / 100, max_rounds: +$("rounds").value}, `Agent thinking, round ${history.length + 1}`);
+      required: $("required").value / 100, max_rounds: +$("rounds").value, shorten: $("shorten").checked || undefined}, `Agent thinking, round ${history.length + 1}`);
     if (step.action === "finish" || step.action === "give_up") break;
     spend(step);
     const round = history.length + 1, extra = step.combined ? " (extra, combining fixes)" : "";

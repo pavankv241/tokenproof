@@ -198,7 +198,7 @@ def attempt(correct, total=10, prompt="p", **extra):
 @pytest.mark.parametrize("history,action", [
     ([], "propose"),
     ([attempt(8)], "propose"),
-    ([attempt(10)], "propose"),
+    ([attempt(10)], "finish"),
     ([attempt(10), attempt(9), attempt(8)], "finish"),
     ([attempt(8), attempt(9), attempt(7)], "finish"),
     ([attempt(9), attempt(9), attempt(7)], "propose"),
@@ -268,7 +268,7 @@ def test_agent_step_finishes_without_a_model_call(monkeypatch):
 def test_agent_stops_sooner_after_a_perfect_attempt(monkeypatch):
     chat, _ = fake_chat("p")
     monkeypatch.setattr(llm, "chat", chat)
-    body = {**STEP, "dev_inputs": ["x"] * 36, "history": [attempt(36, 36, prompt="a passing prompt")]}
+    body = {**STEP, "dev_inputs": ["x"] * 36, "history": [attempt(36, 36, prompt="a passing prompt")], "shorten": True}
     res = TestClient(index.app).post("/api/agent/step", json=body).json()
     assert (res["action"], res["max_mistakes"]) == ("test", 0)
 
@@ -321,3 +321,8 @@ def test_saved_original_reply_is_reused_only_for_the_same_model(monkeypatch, mod
     known = {"provider": "groq", "model": model, "text": "billing", "input_tokens": 9, "output_tokens": 1}
     res = TestClient(index.app).post("/api/case", json={**BODY, "expected": "billing", "known": [known]}).json()
     assert len(calls) == ncalls and res["passed"]
+
+
+def test_agent_continues_after_a_perfect_score_only_when_asked():
+    assert agent.decide([attempt(10)], 0.9, 3)[0] == "finish"
+    assert agent.decide([attempt(10)], 0.9, 3, shorten=True)[0] == "propose"

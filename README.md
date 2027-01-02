@@ -37,7 +37,8 @@ and tries again, then checks the best prompt on messages it never saw.
 | Run the agent, 1 round | about 117 (1 proposal, 36 tests, 80 final-check calls) |
 | Run the agent, 3 rounds (default) | up to about 191 |
 
-The agent uses every round: after a prompt passes, it tries to find a shorter one. A round
+The agent stops at the first perfect score, to save calls. Tick **keep looking for a shorter
+prompt** to spend the remaining rounds on a shorter one. A round
 stops testing as soon as its prompt cannot be kept (the 4th mistake of 36 at 90%, or the 1st
 once a perfect prompt exists), so failing attempts cost less. The final check always runs in full, because
 stopping it early would distort the statistics.
@@ -146,7 +147,7 @@ propose a shorter prompt  ──► refused? (empty, not shorter, repeated, copi
         ▲ rounds left             │ no
         │                         ▼
    read mistakes  ◄────────  test on development cases
-                                  │ rounds used up
+                                  │ perfect score, or rounds used up
                                   ▼
                     final check on held-out cases ──► approve / reject / need more data
 ```
@@ -218,6 +219,7 @@ data on free tiers.
 - Energy is an estimate with placeholder coefficients.
 
 ## Changelog
+- v3.4: the agent stops at a perfect score unless asked to keep shortening.
 - v3.3: saved replies to the original prompt are reused, so checking another shorter prompt needs half the final-check calls.
 - v3.2: 60 final-check messages instead of 120 to fit free limits; short rate-limit errors; no retries once quotas are used up.
 - v3.1: clearer task definitions, 60 fresh final-check messages, extra round to combine tied attempts, progress saved in the browser.
