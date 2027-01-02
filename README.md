@@ -45,6 +45,9 @@ stopping it early would distort the statistics.
 Free tiers can hit rate limits. Finished calls are saved in your browser, so clicking the same
 button again resumes, even after a reload. **Clear saved progress** starts fresh.
 
+Replies to the original prompt are also saved, per model. Checking a different shorter prompt
+on the same messages then calls only the new prompt.
+
 ## Tasks
 | Task | Answer | Test / final-check messages | Calls: agent 1 round / 3 rounds |
 |---|---|---|---|
@@ -215,6 +218,7 @@ data on free tiers.
 - Energy is an estimate with placeholder coefficients.
 
 ## Changelog
+- v3.3: saved replies to the original prompt are reused, so checking another shorter prompt needs half the final-check calls.
 - v3.2: 60 final-check messages instead of 120 to fit free limits; short rate-limit errors; no retries once quotas are used up.
 - v3.1: clearer task definitions, 60 fresh final-check messages, extra round to combine tied attempts, progress saved in the browser.
 - v3.0: email extraction task with JSON field scoring and a task picker.

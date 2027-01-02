@@ -53,12 +53,22 @@ class Rules(BaseModel):
     must_not_include: list[str] = []
 
 
+class Known(BaseModel):
+    """A reply to the original prompt saved from an earlier run."""
+    provider: str = Field(max_length=50)
+    model: str = Field(max_length=200)
+    text: str = Field(max_length=20000)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+
+
 class CaseRequest(WithBackup):
     original_prompt: str = Field(min_length=1, max_length=20000)
     new_prompt: str = Field(min_length=1, max_length=20000)
     case_input: str = Field(min_length=1, max_length=20000)
     rules: Rules = Rules()
     expected: str = Field(default="", max_length=20000)
+    known: list[Known] = Field(default=[], max_length=3)
 
 
 class Failure(BaseModel):
@@ -220,7 +230,9 @@ async def run_case(req: CaseRequest):
 
 async def compare(provider: Provider, req: CaseRequest) -> dict:
     password = req.password.get_secret_value()
-    old = await call(provider, password, req.original_prompt, req.case_input)
+    # Reuse only a reply from this same model, so both sides of a case stay paired.
+    saved = next((k for k in req.known if (k.provider, k.model) == (provider.provider, provider.model)), None)
+    old = saved.model_dump() if saved else await call(provider, password, req.original_prompt, req.case_input)
     new = await call(provider, password, req.new_prompt, req.case_input)
     failures = checks.check_rules(new["text"], old["text"], req.rules.model_dump())
     overhead = {"input_tokens": 0, "output_tokens": 0}

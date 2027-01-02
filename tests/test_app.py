@@ -312,3 +312,12 @@ def test_rate_limit_errors_are_short_and_hide_the_account(monkeypatch):
     res = TestClient(index.app).post("/api/case", json={**BODY, "backup": BACKUP})
     assert res.status_code == 502
     assert res.json()["detail"] == "Primary: groq returned 429 (quota used up) | Backup: gemini returned 429 (quota used up)"
+
+
+@pytest.mark.parametrize("model,ncalls", [("m", 1), ("another-model", 2)])
+def test_saved_original_reply_is_reused_only_for_the_same_model(monkeypatch, model, ncalls):
+    chat, calls = fake_chat("billing")
+    monkeypatch.setattr(llm, "chat", chat)
+    known = {"provider": "groq", "model": model, "text": "billing", "input_tokens": 9, "output_tokens": 1}
+    res = TestClient(index.app).post("/api/case", json={**BODY, "expected": "billing", "known": [known]}).json()
+    assert len(calls) == ncalls and res["passed"]

@@ -172,7 +172,8 @@ function mix(items) {
 const settings = () => [$("provider").value, $("model").value, $("bprovider").value, $("bmodel").value];
 
 // Cached so a rerun resumes; retried so a short rate limit does not end the run.
-async function cached(path, body, label) {
+// extra is sent but is not part of the saved key, so earlier progress stays valid.
+async function cached(path, body, label, extra = {}) {
   const key = JSON.stringify([path, body, settings()]);
   if (cache.has(key)) {
     const saved = cache.get(key);
@@ -182,7 +183,7 @@ async function cached(path, body, label) {
   for (let attempt = 1; ; attempt++) {
     $("status").textContent = label + "...";
     try {
-      const data = await post(path, {...auth(), ...body});
+      const data = await post(path, {...auth(), ...body, ...extra});
       remember(data); cache.set(key, data); saveCache();
       return data;
     } catch (e) {
@@ -194,12 +195,26 @@ async function cached(path, body, label) {
   }
 }
 
+// Replies to the original prompt do not change when only the shorter prompt does.
+const oldKey = (input, provider, model) => JSON.stringify(["original", $("original").value, input, provider, model]);
+function knownOriginals(input) {
+  const [provider, model, bprovider, bmodel] = settings();
+  return [[provider, model], [bprovider, bmodel]].map(([p, m]) => cache.get(oldKey(input, p, m))).filter(Boolean);
+}
+function keepOriginal(input, c) {
+  cache.set(oldKey(input, c.provider, c.model), {provider: c.provider, model: c.model, text: c.original,
+    input_tokens: c.original_input_tokens, output_tokens: c.original_output_tokens});
+  saveCache();
+}
+
 async function runCases(parsed, label) {
   $("result").replaceChildren(); $("details").replaceChildren();
   const done = [];
   for (const [i, {input, expected}] of parsed.entries()) {
     const c = await cached("/api/case", {original_prompt: $("original").value, new_prompt: $("shorter").value, case_input: input, expected,
-      rules: {valid_json: $("json").checked, same_numbers: $("nums").checked}}, `${label} ${i + 1} of ${parsed.length}`);
+      rules: {valid_json: $("json").checked, same_numbers: $("nums").checked}}, `${label} ${i + 1} of ${parsed.length}`,
+      {known: knownOriginals(input)});
+    keepOriginal(input, c);
     done.push(c);
     if (!c.passed) {
       const box = document.createElement("details");
